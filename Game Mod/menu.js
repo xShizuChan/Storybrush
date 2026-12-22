@@ -1,0 +1,93 @@
+// The F7 menu. Each mod adds a tab: tab(name, () => [elements]).
+(() => {
+  const tabs = [];
+  let panel = null, current = null;
+  const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };
+
+  // One settings object for all mods, saved as it changes.
+  const saved = JSON.parse(localStorage.getItem('forge-mods') || '{}');
+  const options = defaults => new Proxy(defaults, {
+    get: (d, k) => saved[k] ?? d[k],
+    set: (d, k, v) => { saved[k] = v; window.__sceneImages.put('forge-mods', JSON.stringify(saved)); return true; },
+  });
+  const check = (opt, key, label, changed) => el('label', { className: 'mm-check' },
+    el('input', { type: 'checkbox', checked: opt[key], onchange: e => { opt[key] = e.target.checked; changed?.(); } }), label);
+  const pick = (opt, key, label, choices, changed) => {
+    const s = el('select', { onchange: e => { opt[key] = e.target.value; changed?.(); } }, ...choices.map(c => el('option', { textContent: c, value: c })));
+    s.value = opt[key];
+    return el('label', { className: 'mm-pick' }, label, s);
+  };
+
+  function refresh(force) {
+    if (!panel) return;
+    const on = document.activeElement;
+    if (!force && panel.contains(on) && on.matches('textarea,select,input:not([type=checkbox])')) return; // keep what's being typed
+    rebinding = null;
+    const old = panel.querySelector('.mm-body'), top = old?.dataset.tab === current ? old.scrollTop : 0;
+    const body = el('div', { className: 'mm-body' }, ...tabs.find(t => t.name === current).make());
+    body.dataset.tab = current;
+    panel.replaceChildren(
+      el('header', {}, el('b', { textContent: 'Storybrush' }), el('button', { className: 'small', textContent: '✕', ariaLabel: 'Close', onclick: toggle })),
+      el('nav', {}, ...tabs.map(t => el('button', { className: `small${t.name === current ? ' mm-on' : ''}`, textContent: t.name, onclick: () => { current = t.name; refresh(true); } }))),
+      body);
+    body.scrollTop = top;
+  }
+  function toggle() {
+    rebinding = null; // closed while it waited for a key
+    if (panel) { panel.remove(); panel = null; return; }
+    current ??= tabs[0].name;
+    panel = el('aside', { id: 'mod-menu' });
+    for (const t of ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'wheel']) panel.addEventListener(t, e => { if (!/^F\d+$/.test(e.key ?? '')) e.stopPropagation(); }); // typing here must not move the player
+    document.body.append(panel);
+    refresh(true);
+  }
+  // ---- Your own keys for the mod: the key you chose is handed on as the usual one, so nothing else has to know ----
+  const MODKEYS = { F7: 'The mod menu', F8: 'Draw this scene', F6: 'Move or hide panels', F2: 'Take a photo', F10: 'Hide everything', r: 'What can I do here?' };
+  const bound = options({ keys: {} }), same = (a, b) => a.toLowerCase() === b.toLowerCase(), handed = new WeakSet();
+  let rebinding = null;
+  const keyOf = k => bound.keys[k] ?? k, show = k => k.length === 1 ? k.toUpperCase() : k;
+  for (const type of ['keydown', 'keyup']) window.addEventListener(type, e => {
+    if (rebinding) { e.stopImmediatePropagation(); e.preventDefault(); if (type === 'keydown') { const set = rebinding; rebinding = null; set(e); } return; } // first in line, so the key you press does nothing else
+    if (handed.has(e) || !e.key || e.target.matches?.('input,textarea,select,[contenteditable]')) return;
+    const to = Object.keys(bound.keys).find(k => same(bound.keys[k], e.key)), old = Object.keys(bound.keys).some(k => same(k, e.key));
+    if (!to && !old) return;
+    e.stopImmediatePropagation(); e.preventDefault(); // the key you moved away from no longer does it
+    if (!to) return;
+    const copy = new KeyboardEvent(type, { key: to, code: to.length === 1 ? `Key${to.toUpperCase()}` : to, repeat: e.repeat, bubbles: true, cancelable: true });
+    handed.add(copy); e.target.dispatchEvent(copy);
+  }, true);
+  const keysUI = () => [el('div', { className: 'fc-keys' }, ...Object.entries(MODKEYS).flatMap(([k, name]) => [
+    el('button', { className: 'small', textContent: show(keyOf(k)), title: 'Click, then press the key you want. Esc keeps it.', onclick: e => {
+      e.target.textContent = 'Press a key…';
+      rebinding = p => {
+        const taken = Object.keys(MODKEYS).find(o => o !== k && same(keyOf(o), p.key));
+        if (p.key !== 'Escape' && !taken && !['Shift', 'Control', 'Alt', 'Meta', 'Enter', ' '].includes(p.key)) { const keys = { ...bound.keys }; if (same(p.key, k)) delete keys[k]; else keys[k] = p.key; bound.keys = keys; }
+        refresh(true);
+      };
+    } }), el('span', { textContent: name })])),
+    el('p', { className: 'mm-dim', textContent: "Pick keys the game doesn't use. The game's own keys are changed in its Options > Controls." })];
+  window.addEventListener('keydown', e => { if (e.key === 'F7' && !e.repeat) { e.preventDefault(); toggle(); } }, true);
+
+  document.head.append(el('style', { textContent: `
+#mod-menu{position:fixed;right:16px;top:16px;bottom:16px;width:380px;z-index:99998;display:flex;flex-direction:column;gap:10px;background:color-mix(in srgb,var(--panel) 96%,transparent);color:var(--text);border:1px solid var(--accent);border-radius:8px;padding:14px;box-sizing:border-box;font-family:var(--ui-font);font-size:16px}
+#mod-menu header{display:flex;justify-content:space-between;align-items:center}
+#mod-menu header b{font-size:18px;color:var(--accent)}
+#mod-menu nav{display:flex;flex-wrap:wrap;gap:4px}
+#mod-menu .mm-on{background:var(--accent);color:var(--bg)}
+#mod-menu .mm-body{zoom:var(--mm-zoom,1);overflow-y:auto;min-height:0;flex:1;overflow-wrap:anywhere}
+#mod-menu section{padding:10px 0;border-top:1px solid var(--border)}
+#mod-menu h3{margin:16px 0 6px;font-size:16px;color:var(--accent)}
+#mod-menu p{margin:6px 0}
+#mod-menu :is(textarea,select,input:not([type=checkbox],[type=range])){width:100%;box-sizing:border-box;margin:3px 0;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:6px;font:inherit;font-size:14px;resize:vertical}
+#mod-menu input[type=color]{height:34px;padding:3px;cursor:pointer}
+#mod-menu .mm-check{display:flex;gap:8px;align-items:center;margin:6px 0}
+#mod-menu .mm-pick{display:grid;grid-template-columns:100px 1fr;align-items:center;margin:8px 0}
+#mod-menu .mm-row{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
+#mod-menu .mm-dim{color:var(--text-dim);font-size:13px}
+#mod-menu .mm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#mod-menu .mm-grid button{padding:0 0 4px;border:1px solid var(--border);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer;overflow:hidden}
+#mod-menu .mm-grid img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block}` }));
+
+  window.__modMenu = { el, check, pick, options, refresh, toggle, keysUI, keyOf: k => show(keyOf(k)), show: name => { current = name; if (panel) refresh(true); else toggle(); },
+    tab: (name, make, first) => tabs[first ? 'unshift' : 'push']({ name, make }) }; // first: in front of the other tabs
+})();

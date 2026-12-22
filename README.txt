@@ -1,0 +1,171 @@
+Storybrush
+==========
+
+A fan-made mod pack for Anywhere RPG. Not made or endorsed by the game's developer. You need your own copy of the game.
+The floors, walls and new pictures are made with AI, on your own PC.
+
+START
+-----
+1. Unzip the whole folder somewhere you want to keep it, like your Documents.
+2. Double-click  Play Anywhere RPG.bat
+
+That's it. The first time, it asks a question or two, then does the rest by itself:
+  - finds your Forge or ComfyUI
+  - looks for a checkpoint, and tells you where to get one if there is none
+  - adds the mods
+  - starts Forge or ComfyUI, then the game
+  - puts a shortcut on your desktop for next time
+
+Always start the game this way. It also puts the mods back after a game update.
+
+You need: the game on Steam, and one of these, already installed:
+  - Forge Neo   https://github.com/Haoming02/sd-webui-forge-classic  (branch "neo")
+  - ComfyUI, the portable version for Windows (not the ComfyUI Desktop app)
+If Windows warns you about the file, click "More info", then "Run anyway".
+With Forge, the first start adds --api to its webui-user.bat, so the mods can talk to it. The old file is kept as webui-user.bat.bak.
+If Forge was open and it says it can't talk to it, close Forge and start again.
+
+
+UPDATING
+--------
+Download the new version, delete your old mod folder, and start Play Anywhere RPG.bat from the new one.
+Your pictures and settings are kept: they're saved with the game's files, not in this folder.
+Coming from a version that still has an "output" folder with pictures in it? Copy that folder, and scene_settings.json
+if it's there, into the new one before you start.
+
+
+CHECKPOINT AND LORA
+-------------------
+Use the ones you like. Choose them in the game: F7 > Setup > Choose a checkpoint or LoRA.
+New walking sprites are drawn in HD: at double size, then shrunk, so they are sharp (Forge only; turn it off there if it's too slow).
+You can mix up to 4 sprite LoRAs, each with its own strength. Keep the one that draws the walking sheet at 1 and start the others at 0.6.
+  - Checkpoint: Anima checkpoints work best. Illustrious and similar ones (SDXL) work too, but things
+    like furniture come out less neat. Others, like Flux, only work if you select them in Forge first.
+    Anima (free for personal use): https://huggingface.co/circlestone-labs/Anima
+  - Sprite LoRA: only needed for new walking sprites. Everything else works without one. It must be made
+    for your checkpoint's type and draw a character from the front, sides and back, in 3 columns and 4 rows.
+    It's only used for walking sprites, never for portraits or anything else. Pick None to turn it off.
+    Made and tested with this one, for Anima: https://civitai.com/models/1397312  (RPG Character Sprite, by emon112)
+Each checkpoint and LoRA has its own license. Please follow it.
+
+
+KEYS
+----
+F7   the mod menu
+F8   draw what's happening right now
+F2   take a photo of the game, without the interface
+F6   move, resize or hide parts of the screen (with ready-made Minimal and Streamer layouts)
+R    "What can I do here?" Hold it for a wheel of things to do
+You can change the mod's keys: F7 > Guide > Change the mod's keys.
+F10  hide or show the whole interface
+Esc  close a picture, newspaper, or poster
+
+The first time, a welcome screen shows these keys and lets you pick a look.
+
+
+WHAT'S IN THE MENU (F7)
+-----------------------
+Sprites    New walking sprites for you and people near you, drawn from their look.
+           They also change by themselves when someone shapeshifts, or when you change clothes.
+           Characters move more too: they breathe, lunge when they attack, flinch when hurt, cast, jump, bow,
+           cheer and dance. This moves the sprites you already have, so it needs no drawing and works with all of them.
+Pictures   Who is talking, with their mood. Paintings of new places. Dreams when you sleep.
+           Boss intros. Photos with your friends. Wanted posters. A newspaper.
+           A storybook of your adventure that you can print or save as a PDF.
+Album      Every place, photo, dream, and boss so far, plus achievements.
+Monsters   A drawn page for each animal and enemy you meet.
+Tools      Find people you've met. Search old conversations. Copy the whole story. Notes.
+           Pause when you switch windows or when someone talks to you. Dice rolls.
+Folders    Opens the folders where your pictures are saved, and shows how many there are and their size.
+           Don't want them all? Turn off saving for scenes, paintings and photos, or faces. Those pictures are then
+           thrown away when you close the game, unless you open one and press "Save this picture".
+Looks      One-click looks: Cozy anime, Dark fantasy, Pixel retro, Clean. Or mix your own:
+           the interface design (Modern or the game's own), color themes or
+           your own colors with a color picker, world filters, map styles, petals or fireflies in the air, movie bars,
+           see-through panels, text size, and a faded interface. This tab works without Forge.
+Art        New pictures for things in the world, like barrels, beds and trees, and for items in your bag,
+           in three styles: Anime, Painted or Pixel art. Painted floors, walls, grass and water.
+           While this is on, the game leaves these pictures to the mod, so nothing is drawn twice.
+           It also draws everyone's portraits and your perk icons. Ones the game already made are replaced
+           a few at a time as you play. A portrait you picked yourself is left alone,
+           unless it's exactly 256 by 256 like the game's own. The old ones are kept in forge-art\before.
+           The corner of the screen shows how far along it is, with a pause button.
+           Don't like one? Click "Draw again" and say what you want, like "make it a round table".
+           Share your art: save all your drawings to one file. A friend can load it and skip the drawing.
+Map        A painted map with clear names, icons for inns, shops and shrines, and a star where your quest goes next.
+           The round button on the minimap (or a right-click on it) opens the big map.
+           On the big map: a box to find any place and walk there, a dotted line to your quest,
+           faces of people you've talked to, and land you haven't walked through is dimmed.
+Helpers    "Take me there" and "Auto" on the quest panel walk you to your quest. A compass at the top.
+           At the quest star the button becomes "Do it" and does the step for you.
+           Point at a line in the story log and click the pin: the game master keeps it in mind (Journal > Notes).
+           Notes when the game master is resting (H), panels are hidden (U), pictures are off, or perk points are unspent.
+           The load screen shows who, what level, where and which quest for every save.
+           Shops are listed in F7 > Guide. The "Edit mode" button is hidden (T still works; F7 > Setup shows it again).
+           A color and a face for each speaker in the story log, and "talk only".
+Today      A recap of the day: where you were, who you talked with, and the day's pictures.
+           Right-click the map to add your own pin with a note. Click a pin to change or delete it.
+Setup      "Check my setup" tells you in plain words if something is wrong.
+           Guide: first steps for new players, where your quest is, and the keys (F7 > Guide).
+           Move, resize and hide panels (F6). A small "F7 Mods" button you can close. A search box in your bag. Reminders before things on your calendar.
+
+Everything can be switched off in the menu.
+
+
+GOOD TO KNOW
+------------
+- New pictures take a few seconds each and are drawn one at a time. After that they're saved and show up right away.
+- In a new area the three nearest things are drawn right away, then one every 40 seconds, so your PC
+  can breathe. Want it all sooner? F7 > Art > Speed > As fast as possible.
+- New towns start empty: the game itself is still making the people. The corner of the screen tells you.
+  F7 > Setup > "Get towns and villages ready from further away" makes that wait shorter.
+- If the game's story AI runs on your own PC, the mods wait while it makes a new place.
+- The game's own art is never deleted. Pick "Original" in the Art tab to get it back.
+- It doesn't matter which model is selected in Forge. The mods use the checkpoint from
+  F7 > Setup and put your own choice back afterwards.
+- Everything is saved in two places. F7 > Folders opens them. You can delete pictures you don't want there.
+    Scene pictures: %APPDATA%\Anywhere RPG\storybrush\output
+    Everything else: %APPDATA%\Anywhere RPG, in "forge-art" and "forge-sprites".
+- Your scene pictures are also at http://127.0.0.1:8188/gallery
+  (8288 instead of 8188 with ComfyUI).
+- Characters who are children or teenagers, or who wear a school uniform, are drawn only in everyday scenes
+  and in a safe style. Anything romantic or sexual with them in it is never drawn.
+  If your checkpoint's name says it's made for adult pictures, they aren't drawn at all.
+  An adult counted as underage by mistake? The message says why. For your own character, put an age in the look,
+  like "40-year-old man". That also overrules the voice age the game picked when it made the world.
+
+
+EXTRA SETTINGS
+--------------
+scene_settings.json is in %APPDATA%\Anywhere RPG\storybrush after the first picture. You can change the style ("prefix"),
+picture size, steps, and seconds between automatic pictures ("min_gap_secs").
+The size only sets how many pixels a scene gets. Its shape is chosen in F7 > Pictures > Scene shape.
+
+To choose a different Forge or ComfyUI folder, delete launcher.json in that same folder.
+
+The game can also use Forge for its own images:
+Options > AI Images > Image service = ComfyUI, URL = http://127.0.0.1:8188
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+First try F7 > Setup > Check my setup.
+
+F7 does nothing              Start the game with Play Anywhere RPG.bat, not from Steam.
+"Pictures are off"           Same thing. The helper between the game and Forge isn't running.
+"The mods could not be added"  The game updated and the mods need an update too. The game still works without them.
+The game updated just now     Close it and start it again with Play Anywhere RPG.bat, so the mods are put back.
+The game doesn't start       In Steam, right-click the game > Properties > Installed Files > Verify integrity of game files.
+                             That puts the original files back. Then start Play Anywhere RPG.bat again.
+Pictures are slow            Forge may be busy with other pictures. New ones wait in line.
+Anything else                Look in bridge.log and bridge-errors.log in this folder.
+
+To remove the mods, run  Game Mod\Uninstall Game Mod.bat
+Your pictures and the desktop shortcut stay. Delete them yourself if you don't want them (F7 > Folders shows where the pictures are).
+People with a new walking sprite get a plain one from the game. To give them their own back, press "Original sprite" in F7 > Sprites first.
+
+
+SUPPORT
+-------
+Storybrush is free. If you like it and want to leave a tip: https://ko-fi.com/xshizuchan
+Thank you!

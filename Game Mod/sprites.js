@@ -1,0 +1,151 @@
+// New walking sprites for Anywhere RPG, drawn through the bridge. They're in the F7 menu.
+// The installer exposes the game's sprite catalog (window.__spriteCatalog) and adds window.__customSheets to its lookup.
+// Sheets are kept in the game's own data folder (forge-sprites/), so they work later without the bridge.
+(() => {
+  const { young, refusal, look, worn, near, toast, ADULT, OFFLINE, bridge, turn, down, put } = window.__sceneImages;
+  const { el, check, options, refresh, tab } = window.__modMenu;
+  const sheets = window.__customSheets = {};
+  const store = window.vivarium;
+  const DIR = 'forge-sprites/';
+  const opt = options({ onChange: true, outfits: true, everyone: false, speed: 'Easy on my PC' });
+  // Outfit -> sheet, so changing back into old clothes doesn't need a new drawing.
+  const closet = JSON.parse(localStorage.getItem('forge-closet') || '{}');
+  const wearing = e => look(e) + (opt.outfits && worn(e) ? `, wearing ${worn(e)}` : '');
+  const isPerson = e => (e.type === 'npc' || e.type === 'player') && !e.dead;
+  const own = e => e.animationId?.startsWith('forge-');
+  const stock = e => own(e) ? e.stockSprite : e.animationId;
+  const isAnimal = e => { const c = window.__spriteCatalog?.[stock(e)]; return !!c && (c.quadruped || c.body === 'animal'); };
+
+  function register(id, data) {
+    sheets[id] = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+    window.__spriteCatalog[id] = { archetype: id, description: 'drawn by Forge', unlisted: true };
+  }
+
+  const queue = [], busy = new Set(); // entity ids waiting or drawing
+  let working = false, rest = 0;
+  function wear(e, id) {
+    if (!own(e)) { e.stockSprite = e.animationId; e.stockColor = e.spriteColor; }
+    e.animationId = id;
+    e.spriteColor = undefined;
+  }
+  // Your own look is yours to rewrite, so only the new words count. Other people stay as young as the game made them.
+  const reason = (e, text) => young({ ...e, npcTemplate: undefined, physicalDescription: text }) || (e.type === 'player' ? null : young(e));
+  function draw(e, text = wearing(e), quiet = false) {
+    const say = m => quiet ? console.info('[sprites]', e.name, m) : toast(m);
+    if (!text) return say(`${e.name} has no look to draw yet`);
+    if (busy.has(e.id)) return;
+    const why = reason(e, text), safe = !!why;
+    if (safe && ADULT.test(text)) return say(`Not drawn: ${refusal({ ...e, npcTemplate: undefined, physicalDescription: text }, text, why)}`);
+    const before = quiet && closet[`${e.name}|${text}`];
+    if (before && sheets[before]) return wear(e, before);
+    busy.add(e.id);
+    queue.push({ e, text, safe, say });
+    refresh();
+    work();
+  }
+
+  async function work() {
+    if (working) return;
+    working = true;
+    for (let job; (job = queue.shift());) {
+      const { e, text, safe, say } = job;
+      try {
+        const res = await bridge('/sprite', { look: text, gender: e.gender, safe });
+        if (!res.ok) throw new Error((await res.json()).error);
+        const data = await res.arrayBuffer(), id = 'forge-' + crypto.randomUUID().slice(0, 13);
+        await store.storeWrite(`${DIR}${id}.png`, data);
+        register(id, data);
+        wear(e, id);
+        closet[`${e.name}|${text}`] = id;
+        put('forge-closet', JSON.stringify(closet));
+        say(`${e.name} has a new sprite`);
+      } catch (err) {
+        say(err instanceof TypeError ? OFFLINE : `${e.name}: ${err.message}`);
+        if (await down()) { tried.delete(e); rest = Date.now() + 30000; } // not this person's fault
+      }
+      busy.delete(e.id);
+      refresh();
+    }
+    working = false;
+  }
+
+  function reset(e) {
+    if (!own(e)) return;
+    e.animationId = e.stockSprite;
+    e.spriteColor = e.stockColor;
+    refresh();
+  }
+
+  // Watch for changed looks (shapeshifting, new outfits) and, if asked, for people without a new sprite.
+  let loaded = false;
+  const gone = new Set();
+  const seen = new WeakMap(); // entity -> the look it had
+  const tried = new WeakSet();
+  setInterval(() => {
+    const w = window.__sceneImages.world;
+    if (!w?.player) return;
+    const fresh = []; // people nearby who don't have a new sprite yet
+    for (const e of w.entities) {
+      if (!isPerson(e)) continue;
+      // Only you and your party redraw for clothes; everyone else only when they really change.
+      const now = e === w.player || w.followers?.some(f => (f.id ?? f) === e.id) ? wearing(e) : look(e), before = seen.get(e);
+      if (!busy.has(e.id)) seen.set(e, now); // still drawing the last change: look again when that's done
+      const id = e.animationId;
+      if (loaded && own(e) && !sheets[id] && e.stockSprite && !gone.has(id)) { // was its file deleted? Then back to the game's sprite
+        gone.add(id);
+        store.storeSize(`${DIR}${id}.png`).then(n => { if (n === 0) for (const x of w.entities) if (x.animationId === id) reset(x); }, () => {});
+      }
+      if (isAnimal(e) && !own(e)) continue;
+      if (before && now && now !== before && opt.onChange) draw(e, now, true);
+      else if (opt.everyone && !own(e) && !tried.has(e) && near(w, e) && now) fresh.push(e);
+    }
+    // The nearest first, one at a time, so a crowded new place doesn't keep the graphics card busy for minutes.
+    const away = e => Math.hypot(e.pos[0] - w.player.pos[0], e.pos[1] - w.player.pos[1]);
+    const next = fresh.sort((a, b) => away(a) - away(b)).find(e => { const c = closet[`${e.name}|${look(e)}`]; return c && sheets[c]; }) ?? fresh[0]; // already drawn once: no need to wait
+    window.__peopleWaiting = fresh.length > 0;
+    if (next && !working && Date.now() > rest && (sheets[closet[`${next.name}|${look(next)}`]] || turn({ fast: opt.speed === 'As fast as possible' }))) { tried.add(next); draw(next, look(next), true); }
+  }, 2000);
+
+  const moves = window.__moves;
+  const tryOut = [['Jump', 'jump'], ['Dance', 'dance'], ['Bow', 'bow'], ['Cheer', 'cheer'], ['Attack', 'attack'], ['Cast', 'cast']];
+  tab('Sprites', () => {
+    const w = window.__sceneImages.world;
+    if (!w?.player) return [el('p', { textContent: 'Load or start a game first.' })];
+    const away = e => Math.hypot(e.pos[0] - w.player.pos[0], e.pos[1] - w.player.pos[1]);
+    return [
+      check(opt, 'onChange', "Draw a new sprite when someone's look changes"),
+      check(opt, 'outfits', 'Change my sprite when I change clothes'),
+      check(opt, 'everyone', 'Draw new sprites for everyone I meet'),
+      el('h3', { textContent: 'Movement' }),
+      check(moves.opt, 'breathe', 'Breathe while standing still'),
+      check(moves.opt, 'actions', 'Move when attacking, casting, getting hurt, dancing and talking'),
+      el('p', { className: 'mm-dim', textContent: 'Try one on yourself, just for fun:' }),
+      el('div', { className: 'mm-row' }, ...tryOut.map(([textContent, m]) => el('button', { className: 'small', textContent, onclick: () => moves.play(w.player, m) }))),
+      el('h3', { textContent: 'Sprites near you' }),
+      ...w.entities.filter(e => isPerson(e) && !(isAnimal(e) && !own(e)) && (e === w.player || near(w, e)))
+        .sort((a, b) => (b === w.player) - (a === w.player) || away(a) - away(b))
+        .map(e => {
+          const text = el('textarea', { value: look(e), rows: 2, ariaLabel: `${e.name}'s look` });
+          const go = el('button', { className: 'small', textContent: busy.has(e.id) ? 'Drawing...' : 'New sprite', disabled: busy.has(e.id), onclick: () => {
+            const t = text.value.trim();
+            if (t && t !== look(e) && !(reason(e, t) && ADULT.test(t))) { e.physicalDescription = t; seen.delete(e); } // the game master sees the new look too
+            draw(e, t === look(e) ? wearing(e) : t);
+          } });
+          return el('section', {}, el('b', { textContent: e === w.player ? `${e.name} (you)` : e.name }), text,
+            el('div', { className: 'mm-row' }, go, ...(own(e) && e.stockSprite ? [el('button', { className: 'small', textContent: 'Original sprite', onclick: () => reset(e) })] : [])));
+        })];
+  });
+
+  // Bring back saved sheets. The catalog exists once the game's own script has run.
+  window.__spritesReady = (async () => {
+    while (!window.__spriteCatalog) await new Promise(r => setTimeout(r, 50));
+    const names = await store.storeList(DIR).catch(() => []);
+    await Promise.all(names.map(async n => {
+      const id = String(n).match(/forge-[\w-]+(?=\.png$)/)?.[0];
+      const data = id && await store.storeRead(`${DIR}${id}.png`);
+      if (data) register(id, data);
+    }));
+    loaded = true;
+    return Object.keys(sheets).length;
+  })().catch(e => console.warn('[sprites]', e));
+})();

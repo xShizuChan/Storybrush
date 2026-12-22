@@ -1,0 +1,32 @@
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width"><title>Your story</title>
+<style>
+body{margin:0;background:#2a2119;color:#33261a;font:19px/1.6 Georgia,serif}
+main{max-width:760px;margin:40px auto;background:#f3e8cf;padding:64px 56px;box-shadow:0 8px 40px #0009}
+h1{font-size:44px;line-height:1.15;text-align:center;margin:0 0 8px}h2{font-size:28px;text-align:center;margin:72px 0 24px;border-top:1px solid #b79f74;padding-top:40px}
+.sub{text-align:center;font-style:italic;color:#6d5537}figure{margin:36px 0}img{max-width:100%;max-height:92vh;margin:auto;display:block;border-radius:3px}
+.where{font-size:15px;font-style:italic;color:#6d5537;margin:10px 0 4px}p{margin:6px 0;overflow-wrap:anywhere}
+nav{position:sticky;top:0;background:#1c1610;color:#eadfca;padding:10px 16px;display:flex;gap:12px;font:15px system-ui;align-items:center;flex-wrap:wrap}
+select,button,nav a{font:inherit;padding:6px 10px;background:#3a2f22;color:inherit;border:1px solid #6d5537;border-radius:4px;text-decoration:none}
+.x{float:right;font:13px system-ui;margin-left:8px;background:none;border:1px solid #b79f74;border-radius:4px;color:#6d5537;cursor:pointer}
+@media print{nav,.x{display:none}body{background:none}main{box-shadow:none;margin:0;max-width:none;background:none}figure{break-inside:avoid}h2{break-before:page;border:0}}
+@media(max-width:700px){main{padding:32px 20px;margin:0}}
+</style>
+<nav><label>Story <select id=w></select></label><button onclick="print()">Print or save as PDF</button><a href="/gallery">Gallery</a></nav><main id=m></main>
+<script>
+const el=(t,p={},...k)=>{const n=Object.assign(document.createElement(t),p);n.append(...k);return n};
+let all=[];
+function show(){
+  const name=w.value,list=all.filter(s=>(s.world||'Other pictures')===name);m.replaceChildren(el('h1',{textContent:name}));
+  const who=list.find(s=>s.player)?.player;if(who)m.append(el('p',{className:'sub',textContent:`The story of ${who}`}));
+  if(!list.length)m.append(el('p',{className:'sub',textContent:'No pictures yet. Play for a while, then come back.'}));
+  let day=null;
+  for(const s of list){
+    if(s.day&&s.day!==day){day=s.day;m.append(el('h2',{textContent:`Day ${day}`}))}
+    const hide=el('button',{className:'x',textContent:'Leave out',title:'Hide this picture until you reload the page'}),
+      f=el('figure',{},el('img',{src:'/view?filename='+encodeURIComponent(s.file),alt:s.text.slice(0,200),loading:'lazy'}),hide,el('div',{className:'where',textContent:[s.time,s.place].filter(Boolean).join(', ')}),...s.text.split('\n').map(t=>el('p',{textContent:t})));
+    hide.onclick=()=>f.remove();m.append(f);
+  }
+}
+fetch('/scenes?all=1').then(r=>r.json()).then(l=>{all=l.filter(s=>s.status==='done');const n=[...new Set(all.map(s=>s.world||'Other pictures'))].reverse();w.append(...(n.length?n:['Your story']).map(x=>el('option',{textContent:x})));show()});
+w.onchange=show;
+</script></html>

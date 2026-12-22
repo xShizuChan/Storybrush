@@ -1,0 +1,8 @@
+# Personal and local files: never publish
+output/
+scene_settings.json
+launcher.json
+shortcut.done
+*.log
+__pycache__/
+*.safetensors
