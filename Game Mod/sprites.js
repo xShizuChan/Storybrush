@@ -2,12 +2,12 @@
 // The installer exposes the game's sprite catalog (window.__spriteCatalog) and adds window.__customSheets to its lookup.
 // Sheets are kept in the game's own data folder (forge-sprites/), so they work later without the bridge.
 (() => {
-  const { young, refusal, look, worn, near, toast, ADULT, OFFLINE, bridge, turn, down, put } = window.__sceneImages;
+  const { young, refusal, look, full, worn, near, toast, ADULT, OFFLINE, bridge, turn, down, put } = window.__sceneImages;
   const { el, check, options, refresh, tab } = window.__modMenu;
   const sheets = window.__customSheets = {};
   const store = window.vivarium;
   const DIR = 'forge-sprites/';
-  const opt = options({ onChange: true, outfits: true, everyone: false, speed: 'Easy on my PC' });
+  const opt = options({ onChange: true, outfits: true, everyone: false, speed: 'Easy on my PC', tidied: false });
   // Outfit -> sheet, so changing back into old clothes doesn't need a new drawing.
   const closet = JSON.parse(localStorage.getItem('forge-closet') || '{}');
   const wearing = e => look(e) + (opt.outfits && worn(e) ? `, wearing ${worn(e)}` : '');
@@ -17,7 +17,7 @@
   const isAnimal = e => { const c = window.__spriteCatalog?.[stock(e)]; return !!c && (c.quadruped || c.body === 'animal'); };
 
   function register(id, data) {
-    sheets[id] = URL.createObjectURL(new Blob([data], { type: 'image/png' }));
+    sheets[id] = `${URL.createObjectURL(new Blob([data], { type: 'image/png' }))}#${id}-${data.byteLength ?? data.size ?? data.length}`; // see __artUrl
     window.__spriteCatalog[id] = { archetype: id, description: 'drawn by Forge', unlisted: true };
   }
 
@@ -50,7 +50,7 @@
     for (let job; (job = queue.shift());) {
       const { e, text, safe, say } = job;
       try {
-        const res = await bridge('/sprite', { look: text, gender: e.gender, safe });
+        const res = await bridge('/sprite', { look: full(e, text, '', safe), gender: e.gender, safe });
         if (!res.ok) throw new Error((await res.json()).error);
         const data = await res.arrayBuffer(), id = 'forge-' + crypto.randomUUID().slice(0, 13);
         await store.storeWrite(`${DIR}${id}.png`, data);
@@ -116,6 +116,7 @@
       check(opt, 'onChange', "Draw a new sprite when someone's look changes"),
       check(opt, 'outfits', 'Change my sprite when I change clothes'),
       check(opt, 'everyone', 'Draw new sprites for everyone I meet'),
+      el('p', { className: 'mm-dim', textContent: 'Everyone keeps the same hair, eyes and clothes in all pictures. With this one on, they walk around looking like that too.' }),
       el('h3', { textContent: 'Movement' }),
       check(moves.opt, 'breathe', 'Breathe while standing still'),
       check(moves.opt, 'actions', 'Move when attacking, casting, getting hurt, dancing and talking'),
@@ -131,7 +132,7 @@
             if (t && t !== look(e) && !(reason(e, t) && ADULT.test(t))) { e.physicalDescription = t; seen.delete(e); } // the game master sees the new look too
             draw(e, t === look(e) ? wearing(e) : t);
           } });
-          return el('section', {}, el('b', { textContent: e === w.player ? `${e.name} (you)` : e.name }), text,
+          return el('section', {}, el('b', { textContent: e === w.player ? `${e.name} (you)` : e.name }), text, look(e) ? el('p', { className: 'mm-dim', textContent: `Drawn as: ${full(e)}` }) : '',
             el('div', { className: 'mm-row' }, go, ...(own(e) && e.stockSprite ? [el('button', { className: 'small', textContent: 'Original sprite', onclick: () => reset(e) })] : [])));
         })];
   });
@@ -139,7 +140,11 @@
   // Bring back saved sheets. The catalog exists once the game's own script has run.
   window.__spritesReady = (async () => {
     while (!window.__spriteCatalog) await new Promise(r => setTimeout(r, 50));
-    const names = await store.storeList(DIR).catch(() => []);
+    const names = await store.storeList(DIR).catch(() => []), BAKED = 'baked/sheet-normals';
+    if (!opt.tidied) { // older versions left a copy behind at every start
+      for (const n of await store.storeList(BAKED).catch(() => [])) if (n.startsWith('char-forge-')) await store.storeDelete(`${BAKED}/${n}`).catch(() => {});
+      opt.tidied = true;
+    }
     await Promise.all(names.map(async n => {
       const id = String(n).match(/forge-[\w-]+(?=\.png$)/)?.[0];
       const data = id && await store.storeRead(`${DIR}${id}.png`);

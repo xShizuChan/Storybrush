@@ -2,18 +2,17 @@
 // achievements, dice and everyday tools. Everything can be switched off in the F7 menu.
 (() => {
   const S = window.__sceneImages, { el, check, pick, options, refresh, tab } = window.__modMenu;
-  const { isYoung, refusal, look, worn, who, place, clock, toast, ADULT, kids, unfit } = S;
+  const { isYoung, refusal, look, full: looks, crowd, kin, animal, who, place, clock, toast, ADULT, kids, unfit, picture: scenePic, page } = S;
   const store = window.vivarium;
-  const opt = options({ saveScenes: true, saveArt: true, saveFaces: true, shape: 'Automatic', portraits: true, moods: true, arrivals: true, dreams: true, bosses: true, monsters: true, thumb: true, dice: true, achievements: true, lowHealth: true, blurPause: false, talkPause: false });
+  const opt = options({ saveScenes: true, saveArt: true, saveFaces: true, shape: 'Automatic', portraits: true, moods: true, arrivals: true, dreams: true, bosses: true, monsters: true, thumb: true, dice: true, achievements: true, pages: true, grave: true, pals: true, lowHealth: true, blurPause: false, talkPause: false });
   const dist = (a, b) => Math.hypot(a.pos[0] - b.pos[0], a.pos[1] - b.pos[1]);
   const isPerson = e => e.type === 'npc' || e.type === 'player';
   const hostile = e => e.type === 'npc' && !e.dead && (e.hostile || e.stance === 'hostile');
-  const animal = e => { const c = window.__spriteCatalog?.[e.stockSprite ?? e.animationId]; return !!c && (c.quadruped || c.body === 'animal'); };
   const first = s => String(s ?? '').split(/(?<=[.!?])\s/)[0];
   const dayAt = t => Math.floor(t / 86400) + 1;
   const hash = s => { let h = 2166136261; for (const c of s) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return h; };
   const seedOf = s => hash(s) % 1e9;
-  const person = e => (isYoung(e) || animal(e) ? '' : `${who(e)}, `) + look(e) + (worn(e) ? `, wearing ${worn(e)}` : '');
+  const person = (e, safe) => (animal(e) ? '' : !isYoung(e) ? `${who(e)}, ` : e.gender ? `${String(e.gender).toLowerCase()}, ` : '') + looks(e, undefined, undefined, safe);
 
   // ---- What we remember about each playthrough ----
   let key = null, mem = null, saveTimer = null;
@@ -21,7 +20,7 @@
     const k = S.slot('forge-mem', w, `|${w.player.name}`);
     if (k !== key) {
       key = k;
-      mem = { talk: [], met: {}, places: {}, beasts: {}, album: [], won: {}, notes: '', rolls: 0, ...JSON.parse(localStorage.getItem(k) || '{}') };
+      mem = { talk: [], met: {}, places: {}, beasts: {}, album: [], won: {}, quests: [], pals: {}, notes: '', rolls: 0, ...JSON.parse(localStorage.getItem(k) || '{}') };
     }
     return mem;
   }
@@ -38,7 +37,7 @@
   let working = false, offlineUntil = 0;
   // Pictures the player doesn't want on their disk stay here until the game closes.
   const live = new Map(); // file -> { url, data }
-  const saves = kind => kind === 'portrait' ? opt.saveFaces : opt.saveArt;
+  const saves = kind => kind === 'portrait' || kind === 'animal' ? opt.saveFaces : opt.saveArt;
   window.__saveScenes = () => opt.saveScenes;
   const onDisk = file => store.storeSize(`forge-art/${file}.webp`).then(n => n > 0, () => true); // not sure? then don't forget it
   const shown = new Map(); // file -> its address, so showing a picture again doesn't take more memory
@@ -118,7 +117,7 @@
 #fx-face img{height:100%;display:block;-webkit-mask:linear-gradient(#000 80%,transparent);mask:linear-gradient(#000 80%,transparent)}
 #fx-face b{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);white-space:nowrap;background:color-mix(in srgb,var(--panel) 92%,transparent);border:1px solid var(--accent);color:var(--accent);border-radius:4px;padding:3px 14px}
 #fx-thumb{left:8px;top:270px;width:190px;pointer-events:auto;cursor:pointer;padding:0;border:1px solid var(--accent);border-radius:6px;overflow:hidden;background:var(--bg);z-index:21}
-#fx-thumb img{display:block;width:100%;height:130px;object-fit:cover;object-position:50% 18%}
+#fx-thumb img{display:block;width:100%;height:var(--h,130px);object-fit:cover;object-position:50% 18%}
 .fx-full{inset:0;z-index:99999;background:#000;display:flex;align-items:center;justify-content:center;pointer-events:auto;cursor:pointer;animation:fx-in .6s;overflow:hidden}
 .fx-keep{position:absolute;right:24px;bottom:24px;z-index:2;padding:10px 18px;font:15px var(--ui-font)}
 .fx-full.out{opacity:0;transition:opacity .7s}
@@ -137,7 +136,21 @@
 #fx-dice span{background:#000b;color:#fff;border-radius:4px;padding:3px 12px}
 #fx-hurt{inset:0;box-shadow:inset 0 0 140px #c00000;opacity:0;animation:fx-beat 1.2s infinite}
 .fx-won{right:16px;top:16px;z-index:99999;background:var(--panel);border:2px solid var(--accent);border-radius:8px;padding:12px 18px;color:var(--text);animation:fx-up .3s}
+.fx-won{display:flex;gap:12px;align-items:center}.fx-won img{height:84px;border-radius:6px;background:var(--bg)}
 .fx-won b{display:block;color:var(--accent);font-size:18px}
+.fx-full.fx-grave{cursor:default;flex-direction:column;gap:22px;animation-duration:1.6s;z-index:99990}
+.fx-grave>img{position:absolute;inset:0;filter:grayscale(.85) brightness(.45);animation:none!important}
+.fx-stone{position:relative;z-index:1;width:min(430px,86vw);box-sizing:border-box;padding:56px 44px 40px;text-align:center;color:#23262b;font:17px/1.45 Georgia,serif;border-radius:215px 215px 10px 10px;background:linear-gradient(160deg,#b9bdc4,#7f858e);box-shadow:inset 0 0 40px #0006,0 18px 60px #000;text-shadow:0 1px 0 #ffffff55}
+.fx-stone small{letter-spacing:3px;text-transform:uppercase}
+.fx-full .fx-stone h1{position:static;margin:4px 0 6px;font-size:34px;color:inherit;text-shadow:inherit;max-width:none}
+.fx-full .fx-stone p{position:static;margin:8px 0;font-size:16px;color:inherit;text-shadow:inherit;max-width:none}
+.fx-stone p{text-wrap:balance}.fx-stone i{display:block;margin:12px 0;font-size:19px}
+.fx-ways{position:relative;z-index:1;display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.fx-ways button{padding:10px 18px;font-size:16px}
+.fx-pal{display:grid;grid-template-columns:104px 1fr;gap:12px;margin:0 0 12px;padding:10px;border:1px solid var(--accent);border-radius:12px;background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 16%,var(--panel2,var(--bg))),var(--bg));cursor:pointer}
+.fx-pal img{width:104px;height:136px;object-fit:cover;object-position:50% 12%;border-radius:8px;background:#0003}.fx-pal img:not([src]){visibility:hidden}
+.fx-pal b{font-size:17px;color:var(--accent)}.fx-pal small{color:var(--text-dim)}.fx-pal p{margin:4px 0;font-size:14px}.fx-pal i{font-size:14px}.fx-pal.gone{filter:grayscale(.7);border-color:var(--border)}
+.fx-life{height:7px;margin:5px 0;border-radius:9px;background:#0006;overflow:hidden}.fx-life i{display:block;height:100%;background:#e5545f}
+.fx-pal.big{grid-template-columns:1fr;width:min(400px,92vw);margin:auto;padding:16px;border-width:3px;cursor:default;color:var(--text);box-shadow:0 20px 70px #000}.fx-pal.big img{width:100%;height:440px}.fx-pal.big b{font-size:28px}.fx-pal.big :is(p,i,small){font-size:16px}.fx-line{display:block;margin-top:6px}
 .fx-paper{inset:0;z-index:99999;background:#000b;display:flex;overflow:auto;pointer-events:auto;padding:4vh 16px;box-sizing:border-box}
 .fx-sheet{background:#ecdfc0;color:#2a1f12;font:17px/1.45 Georgia,serif;width:min(820px,100%);padding:34px 40px;box-sizing:border-box;box-shadow:0 10px 50px #000;margin:auto}
 .fx-sheet h1{font-size:46px;line-height:1.1;text-align:center;margin:0;border-bottom:4px double #2a1f12;padding-bottom:10px}
@@ -208,7 +221,7 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
   function portrait(e, mood, rush) {
     const safe = isYoung(e), text = person(e);
     if (safe && ADULT.test(text)) return Promise.reject(new Error(`Not drawn: ${refusal(e, text)}`));
-    return art('portrait', `${text}, ${mood}`, { safe, seed: seedOf(e.id + look(e)), rush });
+    return art(animal(e) ? 'animal' : 'portrait', `${text}, ${mood}`, { safe, seed: seedOf(kin(e) + look(e)), rush }); // five forest brigands share one face
   }
   async function talk(w, entry) {
     const e = w.entities.find(x => isPerson(x) && x.name === entry.params.name);
@@ -255,20 +268,26 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
   }
 
   // ---- Dreams ----
-  let asleep = false;
-  function dream(w) {
+  let asleep = false, dreamt = -1e9;
+  function sleepy(w) {
     const now = !!w.player.activity?.asleep;
-    if (now && !asleep && opt.dreams) {
+    if (now && !asleep) dream(w);
+    asleep = now;
+  }
+  function dream(w) {
+    if (opt.dreams && Math.abs(w.gameTimeSecs - dreamt) > 12 * 3600) {
+      dreamt = w.gameTimeSecs;
+      const began = Date.now();
       const recent = (w.log ?? []).filter(l => ['dialogue', 'story', 'flavor'].includes(l.type) && l.text.length < 300).slice(-8);
       let scene = recent.length ? S.describe(w, recent) : { skip: 'quiet day' };
       if (scene.skip) scene = { safe: true, prompt: `A quiet dream about ${place(w)?.name ?? 'far away places'}` };
-      const title = `Night of day ${dayAt(w.gameTimeSecs)}`;
+      const title = `Night of day ${dayAt(Math.max(0, w.gameTimeSecs - 9 * 3600))}`; // in the morning it's already the next day
       art('dream', scene.prompt.slice(0, 900), { safe: scene.safe, rush: 7 }).then(({ url, file }) => {
         keep('Dream', title, file);
-        show(url, { title: 'You dream...', className: 'fx-dream', secs: 8 });
+        if (Date.now() - began < 150000) show(url, { title: 'You dream...', className: 'fx-dream', secs: 8 });
+        else toast('You remember a dream. It is in your album (F7).'); // it took long, you've been up for a while
       }, () => {});
     }
-    asleep = now;
   }
 
   // ---- Monsters and bosses ----
@@ -284,7 +303,7 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
       if (e.type !== 'npc' || e.dead) continue;
       const d = dist(e, w.player);
       if (d > 30) continue;
-      const name = e.npcTemplate?.name ?? e.name.replace(/\s*\d+$/, '');
+      const name = kin(e);
       if (d < 14 && (animal(e) || hostile(e)) && !mem.beasts[name]) {
         mem.beasts[name] = { young: S.young(e) || undefined, look: look(e), about: first(e.description || e.npcTemplate?.description), level: e.level, day: dayAt(w.gameTimeSecs), place: place({ ...w, player: e })?.name };
         save();
@@ -292,7 +311,8 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
         if (opt.monsters) sketch(name);
       }
       if (!opt.bosses || !hostile(e) || (e.level ?? 1) < (w.progress?.level ?? 1) + 2 || isYoung(e)) continue;
-      const draw = () => art('boss', person(e), { seed: seedOf(e.id), rush: 10 });
+      if (/\d$/.test(e.name) || w.entities.some(x => x !== e && x.type === 'npc' && kin(x) === name)) continue; // one of many, like "Forest brigand 3", is no boss
+      const draw = () => art('boss', person(e), { seed: seedOf(name), rush: 10 });
       if (!coming.has(e.id)) { coming.add(e.id); draw().catch(() => {}); } // start early so it's ready in time
       if (d < 9 && !faced.has(e.id)) {
         faced.add(e.id);
@@ -323,6 +343,8 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
     ['Legend', 'Reach level 15', (m, w) => w.progress?.level >= 15],
     ['One week', 'Survive 7 days', (m, w) => dayAt(w.gameTimeSecs) > 7],
     ['Too close', 'Drop below 10% health and live', (m, w) => !w.player.dead && w.player.hp > 0 && w.player.hp < w.player.maxHp * .1],
+    ['Job done', 'Finish a quest', m => m.quests.length >= 1],
+    ['Problem solver', 'Finish 10 quests', m => m.quests.length >= 10],
     ['Not alone', 'Have a companion', (m, w) => w.followers?.length > 0],
   ];
   function goals(w) {
@@ -331,11 +353,104 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
       mem.won[name] = dayAt(w.gameTimeSecs);
       save();
       if (!opt.achievements) continue;
-      const card = el('div', { className: 'fx fx-won' }, el('b', { textContent: `🏆 ${name}` }), how);
-      document.body.append(card);
-      setTimeout(() => card.remove(), 5000);
+      tell(`🏆 ${name}`, how);
       return; // one card at a time
     }
+  }
+
+  // A small card at the top right, with a picture if there is one. The next one waits until this one is gone.
+  let telling = Promise.resolve();
+  const tell = (title, text, url) => { telling = telling.then(() => new Promise(done => {
+    const card = el('div', { className: 'fx fx-won' }, url ? el('img', { src: url, alt: '' }) : null, el('div', {}, el('b', { textContent: title }), text));
+    document.body.append(card);
+    setTimeout(() => { card.remove(); done(); }, 5000);
+  })); };
+
+  // ---- Pages for the storybook: finished quests, and the end ----
+  function finished(w, title) {
+    if (mem.quests.some(q => q.title === title)) return; // finished before, in a later save
+    const q = (w.quests ?? []).find(x => x.title === title), did = (q?.objectives ?? []).map(o => o.storyResult || o.root?.text).filter(Boolean);
+    mem.quests = [...mem.quests, { title, day: dayAt(w.gameTimeSecs) }];
+    save();
+    tell('📜 Quest complete', title);
+    if (!opt.pages) return;
+    const lines = (w.log ?? []).filter(l => ['dialogue', 'story', 'flavor'].includes(l.type) && l.text.length < 300 && !l.key?.startsWith('sim.quest')).slice(-10);
+    let scene = lines.length ? S.describe(w, lines) : { skip: 'nothing said' };
+    if (scene.skip) scene = { prompt: 'Still life: a rolled parchment with a red wax seal and a small medal on a wooden table, warm candlelight. No humans, no text.', safe: false, people: 0 };
+    page(w, { ...scene, kind: 'quest', title, text: did.join('\n') || title });
+  }
+
+  // ---- When you die: your gravestone, and a way back ----
+  let grave = null; // { w, box }
+  const EPITAPHS = [[m => m.quests.length >= 3, 'Never left a promise half done'], [m => count(m.met) >= 12, 'Known by everyone, missed by most'], [m => count(m.places) >= 15, 'Saw more of the world than most'],
+    [m => count(m.beasts) >= 6, 'Afraid of nothing with teeth'], [(m, w) => w.player.money >= 500, "Died rich. It didn't help"], [(m, w) => dayAt(w.gameTimeSecs) === 1, 'It was going so well'], [() => true, 'Gone, but the story goes on']];
+  const gameBox = () => [...document.querySelectorAll('.modal')].find(b => b.style.position === 'fixed' && b.querySelectorAll('button').length === 3); // the game's own "you died": keep watching, load, main menu
+  async function farewell(w) {
+    const m = mem, name = w.player.name, day = dayAt(w.gameTimeSecs), died = (w.log ?? []).findLast(l => l.key?.startsWith('sim.death.youDied')), why = died?.params?.reason;
+    const last = m.talk.findLast(l => l.type === 'dialogue' && l.name === name)?.text.match(/["“](.+)["”]/s)?.[1], n = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : null;
+    const deeds = [n(count(m.places), 'place visited', 'places visited'), n(count(m.met), 'person met', 'people met'), n(m.quests.length, 'quest finished', 'quests finished'), n(count(m.beasts), 'creature faced', 'creatures faced'), n(m.rolls, 'roll of the dice', 'rolls of the dice')].filter(Boolean);
+    const words = last && (last.length > 140 ? `${last.slice(0, 139)}…` : last);
+    if (opt.pages && died && m.end !== died.t) {
+      m.end = died.t;
+      save();
+      page(w, { kind: 'end', title: name, text: [`${name} died on day ${day}${why ? `: ${why}` : ''}`, deeds.length ? `${deeds.join(', ')}.` : '', words ? `Last words: "${words}"` : ''].filter(Boolean).join('\n'),
+        prompt: 'A single old gravestone with fresh flowers on a quiet hill at sunset, soft golden light, a few birds in the sky. No humans, no text.', safe: false, people: 0 });
+    }
+    if (!opt.grave) return;
+    const back = el('img', { alt: '' }), press = i => { gameBox()?.querySelectorAll('button')[i]?.click(); };
+    const box = el('div', { className: 'fx fx-full fx-grave' }, back, el('div', { className: 'fx-stone' }, el('small', { textContent: 'Here lies' }), el('h1', { textContent: name }),
+      el('p', { textContent: `Level ${w.progress?.level ?? 1}, day ${day}` }), why ? el('p', { textContent: why }) : null, el('i', { textContent: EPITAPHS.find(([ok]) => ok(m, w))[1] }),
+      deeds.length ? el('p', { textContent: deeds.join(' · ') }) : null, words ? el('p', { textContent: `Last words: “${words}”` }) : null),
+      el('div', { className: 'fx-ways' }, el('button', { className: 'primary', textContent: '↩ Try again', title: 'Goes back to your newest save of this story', onclick: e => { e.target.disabled = true; again(w).catch(() => { close(); press(1); }).finally(() => { e.target.disabled = false; }); } }),
+        el('button', { textContent: 'Pick a save', onclick: () => { close(); press(1); } }), el('button', { textContent: 'Storybook', onclick: openBook }),
+        el('button', { textContent: 'Keep watching', onclick: () => { close(); press(0); } })));
+    const close = () => box.remove();
+    document.body.append(box);
+    grave = { w, box };
+    const url = await scenePic(w, s => s.kind !== 'end') ?? await (async () => { const a = m.album.at(-1); return a && load(a.file); })();
+    if (url) back.src = url; else back.remove();
+  }
+  async function again(w) { // the newest save of this playthrough, opened with the game's own load window
+    const best = (await window.__saves()).filter(s => s.seed === w.rngSeed && !s.dead).sort((a, b) => b.savedAt - a.savedAt)[0];
+    if (!best) throw new Error('no save');
+    gameBox().querySelectorAll('button')[1].click();
+    grave?.box.remove();
+    for (let i = 0; i < 40; i++) {
+      await new Promise(ok => setTimeout(ok, 150));
+      const row = [...document.querySelectorAll('.list-row')].find(r => r.textContent.includes(best.name) && r.textContent.includes(best.when));
+      if (row) return row.querySelector('button.primary').click();
+    }
+  }
+  function mourn(w) {
+    if (grave && (grave.w !== w || !w.player.dead)) { grave.box.remove(); grave = null; } // another game, or brought back to life
+    if (w.player.dead && !grave) { grave = { w, box: el('i') }; farewell(w); }
+  }
+
+  // ---- People who travel with you ----
+  let party = null; // the game we know the party of
+  function company(w) {
+    const now = (w.followers ?? []).filter(e => e?.name), loaded = party !== w;
+    party = w;
+    if (loaded) for (const [name, p] of Object.entries(mem.pals)) if (p.t > w.gameTimeSecs) { delete mem.pals[name]; save(); } // an older save: that hasn't happened yet
+    for (const e of now) {
+      const p = mem.pals[e.name], back = p?.left;
+      if (p && !back) continue;
+      const m = mem, pal = m.pals[e.name] = { day: dayAt(w.gameTimeSecs), t: w.gameTimeSecs, place: place(w)?.name, about: first(e.description || e.npcTemplate?.description || look(e)), ...p, left: undefined, died: undefined };
+      save();
+      refresh();
+      if (opt.pals && !loaded) portrait(e, CALM, 6).then(({ url, file }) => { pal.file = file; if (m === mem) save(); return url; }, () => null).then(url => tell(back ? `${e.name} is back` : `${e.name} joins you`, 'Their card is in F7, Party', url));
+    }
+    for (const [name, p] of Object.entries(mem.pals)) if (!p.left && !now.some(e => e.name === name)) { p.left = dayAt(w.gameTimeSecs); p.died = !!w.entities.find(e => e.name === name)?.dead; save(); refresh(); }
+  }
+  function pal(w, name, big) { // small in the menu, big when you click it
+    const p = mem.pals[name], e = w.entities.find(x => x.name === name && isPerson(x)), said = mem.talk.filter(l => l.type === 'dialogue' && l.name === name), quote = said.at(-1)?.text.match(/["“](.+)["”]/s)?.[1];
+    const img = el('img', { alt: '' });
+    (p.file ? load(p.file) : Promise.resolve(null)).then(u => u ?? (e ? portrait(e, CALM, 2).then(({ url, file }) => { p.file = file; save(); return url; }) : null)).then(u => { if (u) img.src = u; }, () => {});
+    const here = e && !p.left && !e.dead;
+    return el('div', { className: `fx-pal${big ? ' big' : ''}${here ? '' : ' gone'}`, onclick: big ? null : () => paper(pal(w, name, true)) }, img, el('div', {}, el('b', { textContent: name }),
+      here ? el('div', { className: 'fx-life', title: 'Health' }, el('i', { style: `width:${Math.max(0, Math.min(100, e.hp / e.maxHp * 100))}%` })) : null,
+      el('small', { textContent: [here && `Level ${e.level ?? 1}`, p.died ? `died on day ${p.left}` : p.left ? `with you from day ${p.day} to ${p.left}` : `with you since day ${p.day}`, p.place && `joined at ${p.place}`].filter(Boolean).join(' · ') }),
+      p.about ? el('p', { textContent: p.about }) : null, quote ? el('i', { textContent: `“${!big && quote.length > 90 ? quote.slice(0, 89) + '…' : quote}”` }) : null, big ? el('small', { className: 'fx-line', textContent: `Talked ${said.length} ${said.length === 1 ? 'time' : 'times'}` }) : null));
   }
 
   // ---- Dice ----
@@ -392,6 +507,8 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
     if (!w?.player) return;
     memory(w);
     if (entry.roll) roll(entry.roll);
+    if (entry.key === 'sim.quest.complete') setTimeout(() => finished(w, entry.params?.title), 0);
+    if (entry.key?.startsWith('sim.time.passes') && /\b(sle(ep|pt)\w*|asleep|dream\w*|bed|nap)\b/i.test(entry.text)) setTimeout(() => dream(w), 0); // typed "I go to sleep": the game skips the night in one go
     if (!['dialogue', 'story', 'flavor'].includes(entry.type) || entry.text.length > 600 || entry.text.startsWith('>')) return;
     const name = entry.params?.name, where = place(w)?.name;
     mem.talk = [...mem.talk, { t: entry.t, type: entry.type, text: entry.text.slice(0, 400), name, place: where }].slice(-600);
@@ -407,12 +524,19 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
     const w = S.world, playing = !!w?.player && !!document.querySelector('.game-root');
     for (const x of [face, thumb, hurt]) x.style.visibility = playing ? '' : 'hidden';
     const you = !thumb.hidden && document.querySelector('.player-hud')?.getBoundingClientRect(); // stays under the player panel, wherever that is
-    if (you) { thumb.style.left = `${Math.min(you.left, innerWidth - 198)}px`; thumb.style.top = `${you.bottom + 140 > innerHeight ? you.top - 140 : you.bottom + 8}px`; }
+    if (you) {
+      const log = document.querySelector('.hud-log')?.getBoundingClientRect(), under = log && log.top > you.top && log.left < you.left + 190 && log.right > you.left;
+      const room = Math.min(130, (under ? log.top : 1e4) - you.bottom - 16); // between the player panel and the story log: smaller when it's tight, gone when there's no room
+      thumb.style.left = `${Math.min(you.left, innerWidth - 198)}px`;
+      thumb.style.top = `${you.bottom + 140 > innerHeight ? you.top - 140 : you.bottom + 8}px`;
+      thumb.style.setProperty('--h', `${room}px`);
+      if (room < 46) thumb.style.visibility = 'hidden';
+    }
     if (!playing) return;
     memory(w);
     const hp = w.player.hp / w.player.maxHp;
     hurt.hidden = !(opt.lowHealth && hp > 0 && hp < .25 && !w.player.dead);
-    try { arrive(w); dream(w); creatures(w); goals(w); } catch (e) { console.warn('[extras]', e); }
+    try { arrive(w); sleepy(w); creatures(w); company(w); mourn(w); goals(w); } catch (e) { console.warn('[extras]', e); }
   }, 1500);
   document.body.append(face, thumb, hurt);
   poll();
@@ -424,10 +548,12 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
     const news = lines.filter(l => l.type !== 'dialogue' && l.text.length > 50).slice(-5);
     const heard = lines.filter(l => l.type === 'dialogue' && l.name !== w.player.name && l.text.length > 30).slice(-4);
     const headline = s => { const t = first(s).replace(/[.!?]$/, '').split(' '); return t.length > 8 ? t.slice(0, 8).join(' ') + '...' : t.join(' '); };
-    const piece = (h, p, img) => el('article', {}, img ? el('img', { src: img, alt: '' }) : null, el('h2', { textContent: h }), el('p', { textContent: p }));
+    const piece = (h, p, img) => el('article', {}, img, el('h2', { textContent: h }), el('p', { textContent: p }));
+    const shot = el('img', { alt: '', hidden: true });
+    scenePic(w, s => Number(s.day) === day && s.kind !== 'end').then(u => { if (u) { shot.src = u; shot.hidden = false; } });
     const sky = { clear: 'Clear skies.', rain: 'Rain. Bring a cloak.', snow: 'Snow. Stay warm.', fog: 'Fog. Mind the road.' }, kind = w.weather?.kind ?? 'clear';
     const kids = [
-      ...news.map((l, i) => piece(headline(l.text), l.text, i === 0 && newest?.world === w.scenarioName ? newest.url : null)),
+      ...news.map((l, i) => piece(headline(l.text), l.text, i ? null : shot)),
       ...heard.map(l => piece(`Overheard${l.place ? `: ${l.place}` : ''}`, l.text)),
       ...(w.quests ?? []).filter(q => !q.status || q.status === 'active').slice(0, 3).map(q => piece('Help wanted', q.title)),
       ...Object.entries(mem.beasts).filter(([, b]) => b.day === day).slice(0, 2).map(([n, b]) => piece(`${n} seen${b.place ? ` near ${b.place}` : ''}`, b.about || b.look)),
@@ -439,6 +565,7 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
   }
 
   // ---- Menu tabs ----
+  async function openBook() { try { window.open((await S.bridge('/book')).url); } catch (e) { sayWhy(e); } }
   const inGame = make => () => S.world?.player ? (memory(S.world), make(S.world)) : [el('p', { textContent: 'Load or start a game first.' })];
   const button = (textContent, onclick) => el('button', { className: 'small', textContent, onclick });
   const note = textContent => el('p', { className: 'mm-dim', textContent });
@@ -453,12 +580,12 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
     return [box, out];
   };
 
-  const POSES = ['smiling together', 'striking heroic poses', 'making silly faces', 'showing peace signs', 'arms around shoulders', 'sitting by a campfire', 'raising their drinks', 'back to back, ready to fight'];
-  const shot = { pose: POSES[0] }, wanted = { name: null, crime: 'Stealing sweet rolls', reward: '500 coins' };
+  const POSES = { 'smiling together': 'smiling', 'striking heroic poses': 'striking a heroic pose', 'making silly faces': 'making a silly face', 'showing peace signs': 'showing a peace sign', 'arms around shoulders': 'arms crossed, confident', 'sitting by a campfire': 'sitting by a campfire', 'raising their drinks': 'raising a drink', 'back to back, ready to fight': 'ready to fight' }; // for a group: for one person
+  const shot = { pose: 'smiling together' }, wanted = { name: null, crime: 'Stealing sweet rolls', reward: '500 coins' };
   let picked = new Set();
   function photo(w, people) {
-    const safe = people.some(isYoung), r = place(w), pose = safe && shot.pose.includes('drinks') ? POSES[0] : shot.pose;
-    const text = `${people.length === 1 ? 'One person' : people.length + ' people'} ${pose}. ${people.map(e => `${e.name} is ${person(e)}.`).join(' ')}${r && !(safe && unfit(`${r.name}. ${r.description}`)) ? ` Background: ${r.name}.` : ''}`;
+    const safe = people.some(isYoung), r = place(w), pose = safe && shot.pose.includes('drinks') ? 'smiling together' : shot.pose, solo = people.length === 1;
+    const text = `${crowd(people)}. ${solo ? '' : `${people.length} people ${pose}. `}${people.map(e => `${e.name} is ${person(e, safe)}${solo ? `, ${POSES[pose]}` : ''}.`).join(' ')}${r && !(safe && unfit(`${r.name}. ${r.description}`)) ? ` Background: ${r.name}.` : ''}`;
     if (safe && ADULT.test(text)) return toast(`Not drawn: ${refusal(people.find(isYoung), text)}`);
     toast('Say cheese!');
     art('photo', text, { safe, seed: Math.floor(Math.random() * 1e9), rush: 10, people: people.length }).then(({ url, file }) => {
@@ -485,13 +612,16 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
       check(opt, 'bosses', 'Boss intros'),
       check(opt, 'monsters', 'Draw creatures for the monster book'),
       check(opt, 'thumb', 'Newest scene picture in the corner'),
+      check(opt, 'pages', 'A page in the storybook for every quest I finish, and one for the end'),
+      check(opt, 'grave', 'A gravestone with my story when I die'),
+      check(opt, 'pals', 'Tell me when someone joins me, with their picture'),
       pick(opt, 'shape', 'Scene shape', ['Automatic', 'Tall', 'Square', 'Wide']),
       note('For scenes and photos. Automatic: tall for one person, square for two, wide for more.'),
       el('h3', { textContent: 'Read' }),
-      el('div', { className: 'mm-row' }, button('Newspaper', () => newspaper(w)), button('Storybook', async () => { try { window.open((await S.bridge('/book')).url); } catch (e) { sayWhy(e); } })),
+      el('div', { className: 'mm-row' }, button('Newspaper', () => newspaper(w)), button('Storybook', openBook)),
       el('h3', { textContent: 'Take a photo' }),
       ...cast.map(e => el('label', { className: 'mm-check' }, el('input', { type: 'checkbox', checked: picked.has(e), onchange: ev => ev.target.checked ? picked.add(e) : picked.delete(e) }), e.name)),
-      pick(shot, 'pose', 'Pose', POSES),
+      pick(shot, 'pose', 'Pose', Object.keys(POSES)),
       button('Take photo', () => picked.size > 4 ? toast('Up to 4 people fit in a photo') : picked.size ? photo(w, [...picked]) : toast('Pick at least one person')),
       el('h3', { textContent: 'Wanted poster' }),
       pick(wanted, 'name', 'Who', cast.map(e => e.name)), field('crime', 'Crime'), field('reward', 'Reward'),
@@ -533,6 +663,10 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
       el('b', { textContent: name }), el('p', { textContent: b.about || b.look }),
       note([b.level && `Level ${b.level}`, b.place && `first seen at ${b.place}`, `day ${b.day}`].filter(Boolean).join(', '))));
   }));
+  tab('Party', inGame(w => {
+    const names = Object.keys(mem.pals).sort((a, b) => !!mem.pals[a].left - !!mem.pals[b].left);
+    return names.length ? names.map(n => pal(w, n)) : [el('p', { textContent: 'Everyone who travels with you gets a card here. Get to know people, then ask them to come with you.' })];
+  }));
   const stamp = l => `Day ${dayAt(l.t)}, ${clock(l.t)}`;
   tab('Tools', inGame(w => [
     el('h3', { textContent: 'Find someone' }),
@@ -540,7 +674,7 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
       const hits = Object.entries(mem.met).filter(([n]) => n.toLowerCase().includes(q)).sort((a, b) => b[1].t - a[1].t).slice(0, 8);
       return hits.length ? hits.map(([n, m]) => {
         const e = w.entities.find(x => x.name === n);
-        return el('p', { textContent: `${n}: ${!e ? 'not around' : e.dead ? 'dead' : steps(w, e)}. Last talked ${stamp(m).toLowerCase()}${m.place ? `, ${m.place}` : ''}.` });
+        return el('p', {}, `${n}: ${!e ? 'not around' : e.dead ? 'dead' : steps(w, e)}. Last talked ${stamp(m).toLowerCase()}${m.place ? `, ${m.place}` : ''}. `, ...(e?.pos && !e.dead && dist(e, w.player) >= 2 ? [['🚶 Walk', 'walkTo'], ['Follow', 'follow']].map(([label, what]) => button(label, () => { window.__modMenu.toggle(); window.__helper[what](e); })) : []));
       }) : [note('People you have talked to show up here.')];
     }),
     el('h3', { textContent: 'Search conversations' }),

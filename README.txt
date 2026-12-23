@@ -42,6 +42,8 @@ You can mix up to 4 sprite LoRAs, each with its own strength. Keep the one that 
   - Checkpoint: Anima checkpoints work best. Illustrious and similar ones (SDXL) work too, but things
     like furniture come out less neat. Others, like Flux, only work if you select them in Forge first.
     Anima (free for personal use): https://huggingface.co/circlestone-labs/Anima
+  - LoRAs for things and places: optional. Any style LoRA for your checkpoint. Furniture, items, perk icons and
+    paintings of places are then drawn with it. New pictures use it; for older ones there's Art > Draw again.
   - Sprite LoRA: only needed for new walking sprites. Everything else works without one. It must be made
     for your checkpoint's type and draw a character from the front, sides and back, in 3 columns and 4 rows.
     It's only used for walking sprites, never for portraits or anything else. Pick None to turn it off.
@@ -52,6 +54,8 @@ Each checkpoint and LoRA has its own license. Please follow it.
 KEYS
 ----
 F7   the mod menu
+V    first person: see the world through your own eyes. V again goes back.
+     W and S walk, A and D step aside, Q and E turn you, dragging the mouse looks around.
 F8   draw what's happening right now
 F2   take a photo of the game, without the interface
 F6   move, resize or hide parts of the screen (with ready-made Minimal and Streamer layouts)
@@ -65,16 +69,21 @@ The first time, a welcome screen shows these keys and lets you pick a look.
 
 WHAT'S IN THE MENU (F7)
 -----------------------
+The pages are in six groups: Help, Look, Pictures, People, Tools and Setup. The box at the top finds a setting by its name.
+
 Sprites    New walking sprites for you and people near you, drawn from their look.
            They also change by themselves when someone shapeshifts, or when you change clothes.
+           Everyone keeps the same hair, eyes and clothes in all their pictures. This tab shows what they're drawn as.
            Characters move more too: they breathe, lunge when they attack, flinch when hurt, cast, jump, bow,
            cheer and dance. This moves the sprites you already have, so it needs no drawing and works with all of them.
 Pictures   Who is talking, with their mood. Paintings of new places. Dreams when you sleep.
            Boss intros. Photos with your friends. Wanted posters. A newspaper.
-           A storybook of your adventure that you can print or save as a PDF.
+           A storybook of your adventure that you can print or save as a PDF, with a page for every quest you finish.
+           A gravestone with your story when you die, with a button that takes you back to your newest save.
 Album      Every place, photo, dream, and boss so far, plus achievements.
+Party      A card for everyone who travels with you: their picture, health, and what they last said.
 Monsters   A drawn page for each animal and enemy you meet.
-Tools      Find people you've met. Search old conversations. Copy the whole story. Notes.
+Tools      Find people you've met, and walk to them or follow them. Search old conversations. Copy the whole story. Notes.
            Pause when you switch windows or when someone talks to you. Dice rolls.
 Folders    Opens the folders where your pictures are saved, and shows how many there are and their size.
            Don't want them all? Turn off saving for scenes, paintings and photos, or faces. Those pictures are then
@@ -91,22 +100,31 @@ Art        New pictures for things in the world, like barrels, beds and trees, a
            unless it's exactly 256 by 256 like the game's own. The old ones are kept in forge-art\before.
            The corner of the screen shows how far along it is, with a pause button.
            Don't like one? Click "Draw again" and say what you want, like "make it a round table".
+           Things are drawn from the front and stand in the world in their real size. Pictures from an older version
+           are used until the new ones are ready.
+           Rooms and places: furniture is arranged when you first come to a place. Beds and shelves stand along the walls,
+           tables in the middle, stalls in rows. Things the story adds later stay where it puts them. "Put everything back"
+           undoes it. Rugs, wall pictures and plants are only for looks: they aren't in your save and you can walk through them.
            Share your art: save all your drawings to one file. A friend can load it and skip the drawing.
 Map        A painted map with clear names, icons for inns, shops and shrines, and a star where your quest goes next.
            The round button on the minimap (or a right-click on it) opens the big map.
            On the big map: a box to find any place and walk there, a dotted line to your quest,
            faces of people you've talked to, and land you haven't walked through is dimmed.
 Helpers    "Take me there" and "Auto" on the quest panel walk you to your quest. A compass at the top.
-           At the quest star the button becomes "Do it" and does the step for you.
+           At the quest star the button becomes "Do it" and does the step for you. "Ask around" shows when the step names no place yet.
+           When someone talks to you: a few answers to pick from, and Follow to walk after them. Walk yourself to stop.
+           The health of enemies close to you.
            Point at a line in the story log and click the pin: the game master keeps it in mind (Journal > Notes).
            Notes when the game master is resting (H), panels are hidden (U), pictures are off, or perk points are unspent.
-           The load screen shows who, what level, where and which quest for every save.
+           The load screen shows a picture, who, what level, where and which quest for every save.
            Shops are listed in F7 > Guide. The "Edit mode" button is hidden (T still works; F7 > Setup shows it again).
-           A color and a face for each speaker in the story log, and "talk only".
+           A color and a face for each speaker in the story log, and "talk only". Technical lines are hidden.
 Today      A recap of the day: where you were, who you talked with, and the day's pictures.
            Right-click the map to add your own pin with a note. Click a pin to change or delete it.
+First person  See the world through your own eyes (V). How wide you see, names above people, and whether you look where you walk.
 Setup      "Check my setup" tells you in plain words if something is wrong.
            Guide: first steps for new players, where your quest is, and the keys (F7 > Guide).
+           "Tidy panels" hides buttons you rarely need until you point at their panel.
            Move, resize and hide panels (F6). A small "F7 Mods" button you can close. A search box in your bag. Reminders before things on your calendar.
 
 Everything can be switched off in the menu.
@@ -115,6 +133,7 @@ Everything can be switched off in the menu.
 GOOD TO KNOW
 ------------
 - New pictures take a few seconds each and are drawn one at a time. After that they're saved and show up right away.
+- Using Forge or ComfyUI for something else? New pictures wait until it's free. You can turn that off in F7 > Setup.
 - In a new area the three nearest things are drawn right away, then one every 40 seconds, so your PC
   can breathe. Want it all sooner? F7 > Art > Speed > As fast as possible.
 - New towns start empty: the game itself is still making the people. The corner of the screen tells you.

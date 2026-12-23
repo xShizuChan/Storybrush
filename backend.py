@@ -1,5 +1,5 @@
 """Draws pictures with Forge (its API) or a real ComfyUI. Anima is the default; all-in-one checkpoints like Illustrious work too. Both use the same A1111-style settings."""
-import base64, json, os, re, struct, time, urllib.error, urllib.parse, urllib.request, uuid
+import base64, contextlib, json, os, re, struct, threading, time, urllib.error, urllib.parse, urllib.request, uuid
 
 COMFY_SAMPLERS = {"Euler": "euler", "Euler a": "euler_ancestral", "ER SDE": "er_sde", "DPM++ 2M": "dpmpp_2m", "DPM++ SDE": "dpmpp_sde"}
 
@@ -60,11 +60,44 @@ def for_tags(p):
             "negative_prompt": p["negative_prompt"] + ", (grey background, gradient background, wall, scenery:1.3)"}
 
 
-class Forge:
+class Engine:
+    """One picture at a time, and never in the middle of what the player is drawing there by hand."""
+    wait, waiting, pause = True, False, 2
+
+    def __init__(self):
+        self.lock = threading.Lock()
+
+    def taken(self):
+        try:
+            return self.busy()
+        except TimeoutError:  # too busy to answer, loading a big model for example
+            return True
+
+    @contextlib.contextmanager
+    def turn(self):
+        with self.lock:  # our own pictures are in here, so anything still running now belongs to someone else
+            try:
+                if self.wait and self.taken():
+                    self.waiting, free = True, 0
+                    print(f"[bridge] {self.name} is busy with something else. Waiting")
+                    while self.wait and free < 3:  # free for a moment, not just between two pictures of a batch
+                        time.sleep(self.pause)
+                        free = 0 if self.taken() else free + 1
+            finally:
+                self.waiting = False
+            yield
+
+
+class Forge(Engine):
     name = "Forge"
 
     def __init__(self, url):
+        super().__init__()
         self.url, self.picked, self.prefer = url, None, ""
+
+    def busy(self):
+        state = json.loads(call(self.url + "/sdapi/v1/progress?skip_current_image=true", timeout=20))["state"]
+        return bool(state.get("job") or state.get("job_count"))
 
     def pick(self):
         """The files to draw with. Sent with each picture, so it doesn't matter which model is selected in Forge."""
@@ -102,18 +135,24 @@ class Forge:
         use = self.pick()
         body = {**(p if use.get("forge_additional_modules") else for_tags(p)), "override_settings": use, "override_settings_restore_afterwards": True}
         try:
-            res = json.loads(call(self.url + "/sdapi/v1/txt2img", body))
+            with self.turn():
+                res = json.loads(call(self.url + ("/sdapi/v1/img2img" if body.get("init_images") else "/sdapi/v1/txt2img"), body))
         except urllib.error.HTTPError:
             self.picked = None  # perhaps a file was renamed; look again next time
             raise
         return base64.b64decode(res["images"][0].split(",", 1)[-1])
 
 
-class Comfy:
+class Comfy(Engine):
     name = "ComfyUI"
 
     def __init__(self, url, names=""):
+        super().__init__()
         self.url, self.prefer, self.names = url, "", [n for n in (names or "").split("|") if n]  # model|encoder|vae, from the launcher
+
+    def busy(self):
+        q = json.loads(call(self.url + "/queue", timeout=20))
+        return bool(q["queue_running"] or q["queue_pending"])
 
     def files(self, node, field):
         return json.loads(call(f"{self.url}/object_info/{node}", timeout=20))[node]["input"]["required"][field][0]
@@ -142,7 +181,20 @@ class Comfy:
     def loras(self):
         return {os.path.splitext(re.split(r"[\\/]", n)[-1])[0] for n in self.files("LoraLoaderModelOnly", "lora_name")}
 
+    def upload(self, png):
+        """Hands ComfyUI a picture to start from. Always the same name, so its input folder doesn't fill up."""
+        edge = uuid.uuid4().hex
+        body = b"".join(f'--{edge}\r\nContent-Disposition: form-data; name="{name}"{extra}\r\n\r\n'.encode() + data + b"\r\n" for name, extra, data in (
+            ("image", '; filename="storybrush-guide.png"\r\nContent-Type: image/png', png), ("overwrite", "", b"true"))) + f"--{edge}--\r\n".encode()
+        req = urllib.request.Request(self.url + "/upload/image", body, {"Content-Type": f"multipart/form-data; boundary={edge}"})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read())["name"]
+
     def draw(self, p):
+        with self.turn():
+            return self.make(p)
+
+    def make(self, p):
         picked = self.pick()
         if len(picked) == 1:
             p = for_tags(p)
@@ -162,13 +214,16 @@ class Comfy:
             elif file:
                 wf[f"l{i}"] = {"class_type": "LoraLoaderModelOnly", "inputs": {"model": model, "lora_name": file, "strength_model": float(w)}}
                 model = [f"l{i}", 0]
-        seed = p.get("seed", -1)
+        seed, start, denoise = p.get("seed", -1), {"class_type": "EmptyLatentImage", "inputs": {"width": p["width"], "height": p["height"], "batch_size": 1}}, 1
+        if p.get("init_images"):  # paints over a rough drawing
+            wf["10"] = {"class_type": "LoadImage", "inputs": {"image": self.upload(base64.b64decode(p["init_images"][0]))}}
+            start, denoise = {"class_type": "VAEEncode", "inputs": {"pixels": ["10", 0], "vae": vae}}, p["denoising_strength"]
         wf.update({
             "4": {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": re.sub(r"<lora:[^>]*>", "", p["prompt"]).strip()}},
             "5": {"class_type": "CLIPTextEncode", "inputs": {"clip": clip, "text": p["negative_prompt"]}},
-            "6": {"class_type": "EmptyLatentImage", "inputs": {"width": p["width"], "height": p["height"], "batch_size": 1}},
+            "6": start,
             "7": {"class_type": "KSampler", "inputs": {
-                "model": model, "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0], "denoise": 1, "steps": p["steps"], "cfg": p["cfg_scale"],
+                "model": model, "positive": ["4", 0], "negative": ["5", 0], "latent_image": ["6", 0], "denoise": denoise, "steps": p["steps"], "cfg": p["cfg_scale"],
                 "seed": seed if seed >= 0 else uuid.uuid4().int >> 80, "sampler_name": COMFY_SAMPLERS.get(p["sampler_name"], "euler"), "scheduler": p.get("scheduler", "beta")}},
             "8": {"class_type": "VAEDecode", "inputs": {"samples": ["7", 0], "vae": vae}},
             "9": {"class_type": "PreviewImage", "inputs": {"images": ["8", 0]}}})

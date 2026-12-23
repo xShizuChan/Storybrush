@@ -132,3 +132,92 @@ assert bridge.sprite_lora({"sprite_lora": "rpgchara-x:1|style-a:0.6"}, have) == 
 assert bridge.sprite_lora({"sprite_lora": "gone"}, have) == "<lora:rpgchara-x:1>", "a known one when theirs isn't there"
 assert bridge.sprite_lora({"sprite_lora": ""}, have) == "" and bridge.sprite_lora({"sprite_lora": "gone"}, {"other"}) == ""
 print("lora mix OK")
+
+# Your own pictures go first: ours waits until Forge has been free for a moment, and never overlaps another one of ours.
+import threading, time
+class Busy(backend.Engine):
+    name, pause, log, jobs = "Test", .01, [], [1, 1, 0, 1, 0, 0, 0]  # free between two pictures of a batch isn't free
+    def busy(self):
+        self.log.append(self.waiting)
+        return self.jobs.pop(0) if self.jobs else 0
+e, inside, most = Busy(), [0], []
+def go():
+    with e.turn():
+        inside[0] += 1; most.append(inside[0]); time.sleep(.02); inside[0] -= 1
+threads = [threading.Thread(target=go) for _ in range(3)]
+[t.start() for t in threads]; [t.join() for t in threads]
+assert max(most) == 1 and len(most) == 3 and not e.jobs and e.log[1] and not e.waiting, (most, e.log)
+e.jobs, e.wait = [1] * 9, False
+go()
+assert len(e.jobs) == 9, "turned off: it doesn't even ask"
+e.wait, e.busy = True, lambda: 1 / 0
+try:
+    go()
+    raise SystemExit("Forge closed: that has to be said")
+except ZeroDivisionError:
+    pass
+assert not e.waiting and e.lock.acquire(timeout=1), "nothing stays locked"
+print("waiting OK")
+
+# Things are painted over a rough drawing with their real proportions.
+import base64, io, shapes
+for kind in shapes.KINDS:
+    for w, d, h in ((1, 1, .1), (1, 1, 3), (2, 1, 2), (3, 3, 1.5), (1, 2, .5), (8, .5, 8)):
+        wide, box = shapes.size(kind, w, d, h)
+        rough = shapes.guide(kind, wide, d, h, box, shapes.tint("a red brick thing"))
+        assert rough.size == box and min(box) >= 512 and np.asarray(rough).std() > 5, (kind, w, d, h)
+        assert (np.asarray(rough)[0] > 200).all(), "white around it"
+assert shapes.tint("Tall pine bookcase, brass handles") == shapes.tint("wood") != shapes.tint("brass") and shapes.tint("odd") == (160, 136, 110)
+tall = sprites.cut_prop(img.crop((0, 0, 600, 768)), None)
+x0, y0, x1, y1 = tall.getchannel("A").point(lambda v: 255 * (v > 25)).getbbox()
+assert tall.size == (512, 512) and abs((x1 - x0) / (y1 - y0) - 370 / 400) < .03, "its own proportions, in a size the game doesn't stretch"
+
+
+class Painter:
+    name, asked = "Test", []
+    loras = lambda self: {"style"}
+
+    def draw(self, p):
+        self.asked.append(p)
+        out = io.BytesIO()
+        img.crop((0, 0, 600, 768)).save(out, "PNG")
+        return out.getvalue()
+
+
+real, bridge.ART = bridge.ART, Painter()
+settings, bridge.scene_settings = bridge.scene_settings, lambda: {**bridge.SCENE_DEFAULTS, "art_lora": "style:0.8|gone:1", "art_words": "inkwash"}
+ask = lambda **b: asyncio.run(bridge.post_prop(type("R", (), {"body": lambda self: asyncio.sleep(0, json.dumps(b).encode())})()))
+assert ask(name="Bookshelf", shape="shelf", size=[2, 1], tall=2).status_code == 200 and ask(name="Potion", item=True).status_code == 200 and ask(name="Odd", shape="?", size=[0, 99], tall="x").status_code == 400
+shelf, potion = bridge.ART.asked
+assert shelf["prompt"].startswith("<lora:style:0.8> inkwash, masterpiece") and shelf["denoising_strength"] == .8 and Image.open(io.BytesIO(base64.b64decode(shelf["init_images"][0]))).size == (shelf["width"], shelf["height"])
+assert "init_images" not in potion and potion["width"] == 768
+# LoRA names and trigger words also go into pictures of children: nothing adult, nobody younger, whether picked in the game or typed into the file.
+for bad in ("little girl, swimsuit, bathing", "loli, thighs", "schoolgirl", "LewdLoliMix_v2", "swimsuit, thighs", "Nude-Style", "nsfw_mix:0.8", "teen_girls"):
+    assert bridge.unfit(bad), bad
+    assert bridge.art_lora({"art_lora": "style:0.8", "art_words": bad}) == "<lora:style:0.8> " and bridge.sprite_lora({"sprite_lora": bad}, {bad}) == ""
+    for key in ("sprite_words", "art_words", "sprite_lora", "art_lora"):
+        assert asyncio.run(bridge.put_choices(type("R", (), {"json": lambda self: asyncio.sleep(0, {key: bad})})())).status_code == 422, (key, bad)
+for fine in ("rpgchara", "rpgchara-anima-base1-v1:1", "DetailTweaker_XL:0.6", "Ghibli_style-v3", "inkwash, thick paint", "SmoothBrush2024"):
+    assert not bridge.unfit(fine), fine
+bridge.ART, bridge.scene_settings = real, settings
+
+
+class FakeComfy(backend.Comfy):  # what ComfyUI is asked to do, without ComfyUI
+    pick = lambda self: ("model", "clip", "vae")
+    upload = lambda self, png: "guide.png"
+
+
+sent = {}
+def fake(url, body=None, timeout=0):
+    if url.endswith("/prompt"):
+        sent.update(body["prompt"])
+        return b'{"prompt_id": "1"}'
+    return b'{"1": {"outputs": {"9": {"images": [{"filename": "a"}]}}}}' if "/history/" in url else b"png"
+call, backend.call = backend.call, fake
+FakeComfy("http://x").make(shelf | {"prompt": "shelf"})
+assert sent["7"]["inputs"]["denoise"] == .8 and sent["6"]["class_type"] == "VAEEncode" and sent["10"]["inputs"]["image"] == "guide.png"
+sent.clear()
+FakeComfy("http://x").make(potion | {"prompt": "potion"})
+assert sent["7"]["inputs"]["denoise"] == 1 and sent["6"]["class_type"] == "EmptyLatentImage" and "10" not in sent
+backend.call = call
+print("drawing OK")

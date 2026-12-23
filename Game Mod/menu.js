@@ -1,7 +1,9 @@
-// The F7 menu. Each mod adds a tab: tab(name, () => [elements]).
+// The F7 menu. Each mod adds a tab: tab(name, () => [elements]). They're shown in a few groups, with a search box over all of them.
 (() => {
   const tabs = [];
-  let panel = null, current = null;
+  const GROUPS = { '🧭 Help': ['Guide', 'Today'], '🎨 Look': ['Looks', 'Art', 'Sprites', 'Map', 'First person'], '🖼 Pictures': ['Pictures', 'Album', 'Folders'], '👥 People': ['Party', 'Monsters'], '🧰 Tools': ['Helpers', 'Tools'], '⚙ Setup': ['Setup'] };
+  const groupOf = name => Object.keys(GROUPS).find(g => GROUPS[g].includes(name)) ?? '🧰 Tools';
+  let panel = null, current = null, wanted = '';
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };
 
   // One settings object for all mods, saved as it changes.
@@ -18,23 +20,52 @@
     return el('label', { className: 'mm-pick' }, label, s);
   };
 
+  let pause;
+  const last = {}; // the tab you had open in each group
+  /** Everything in the menu with these words in it, from all tabs. */
+  function find(words) {
+    const all = words.toLowerCase().split(/\s+/), out = [];
+    for (const t of tabs) {
+      let head = '', said = null, count = 0, kids = [];
+      try { kids = t.make(); } catch { }
+      for (const k of kids) {
+        if (!k) continue;
+        if (k.tagName === 'H3') { head = k.textContent; continue; }
+        const own = (k.textContent ?? '').toLowerCase(), text = `${t.name} ${head} ${own} ${k.title ?? ''}`.toLowerCase();
+        if (!all.every(a => text.includes(a)) || !all.some(a => own.includes(a) || head.toLowerCase().includes(a))) continue;
+        if (++count > 12) break;
+        if (said !== head) out.push(el('h3', { className: 'mm-found', textContent: `${t.name} › ${said = head}`, title: 'Open this page', onclick: () => { wanted = ''; current = t.name; refresh(true); } }));
+        out.push(k);
+      }
+    }
+    return out.length ? out : [el('p', { className: 'mm-dim', textContent: 'Nothing here with that word. Try "color", "map" or "pictures".' })];
+  }
+
   function refresh(force) {
     if (!panel) return;
     const on = document.activeElement;
     if (!force && panel.contains(on) && on.matches('textarea,select,input:not([type=checkbox])')) return; // keep what's being typed
     rebinding = null;
     const old = panel.querySelector('.mm-body'), top = old?.dataset.tab === current ? old.scrollTop : 0;
-    const body = el('div', { className: 'mm-body' }, ...tabs.find(t => t.name === current).make());
-    body.dataset.tab = current;
+    const body = el('div', { className: 'mm-body' }, ...wanted ? find(wanted) : tabs.find(t => t.name === current).make()), group = groupOf(current), go = name => { wanted = ''; current = name; refresh(true); };
+    body.dataset.tab = wanted ? '' : current;
+    const button = (name, on, onclick) => el('button', { className: `small${on ? ' mm-on' : ''}`, textContent: name, onclick }), inGroup = tabs.filter(t => groupOf(t.name) === group);
+    const search = panel.querySelector('.mm-find') ?? el('input', { className: 'mm-find', type: 'search', placeholder: 'Find a setting…', ariaLabel: 'Find a setting', oninput: e => { wanted = e.target.value.trim(); clearTimeout(pause); pause = setTimeout(() => { panel?.classList.toggle('mm-searching', !!wanted); panel?.querySelector('.mm-body').replaceChildren(...wanted ? find(wanted) : tabs.find(t => t.name === current).make()); }, 200); } });
+    search.value = wanted;
+    const typing = document.activeElement === search;
     panel.replaceChildren(
-      el('header', {}, el('b', { textContent: 'Storybrush' }), el('button', { className: 'small', textContent: '✕', ariaLabel: 'Close', onclick: toggle })),
-      el('nav', {}, ...tabs.map(t => el('button', { className: `small${t.name === current ? ' mm-on' : ''}`, textContent: t.name, onclick: () => { current = t.name; refresh(true); } }))),
+      el('header', {}, el('b', { textContent: 'Storybrush' }), search, el('button', { className: 'small', textContent: '✕', ariaLabel: 'Close', onclick: toggle })),
+      el('nav', { className: 'mm-groups' }, ...Object.keys(GROUPS).map(g => button(g, g === group && !wanted, () => go(tabs.find(t => groupOf(t.name) === g && t.name === last[g])?.name ?? GROUPS[g][0])))),
+      inGroup.length > 1 ? el('nav', { className: 'mm-tabs' }, ...GROUPS[group].map(n => inGroup.find(t => t.name === n)).filter(Boolean).map(t => button(t.name, t.name === current, () => go(t.name)))) : '',
       body);
+    panel.classList.toggle('mm-searching', !!wanted);
+    if (typing) search.focus();
+    last[group] = current;
     body.scrollTop = top;
   }
   function toggle() {
     rebinding = null; // closed while it waited for a key
-    if (panel) { panel.remove(); panel = null; return; }
+    if (panel) { panel.remove(); panel = null; wanted = ''; return; }
     current ??= tabs[0].name;
     panel = el('aside', { id: 'mod-menu' });
     for (const t of ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'wheel']) panel.addEventListener(t, e => { if (!/^F\d+$/.test(e.key ?? '')) e.stopPropagation(); }); // typing here must not move the player
@@ -42,7 +73,7 @@
     refresh(true);
   }
   // ---- Your own keys for the mod: the key you chose is handed on as the usual one, so nothing else has to know ----
-  const MODKEYS = { F7: 'The mod menu', F8: 'Draw this scene', F6: 'Move or hide panels', F2: 'Take a photo', F10: 'Hide everything', r: 'What can I do here?' };
+  const MODKEYS = { F7: 'The mod menu', F8: 'Draw this scene', F6: 'Move or hide panels', F2: 'Take a photo', F10: 'Hide everything', r: 'What can I do here?', v: 'First person' };
   const bound = options({ keys: {} }), same = (a, b) => a.toLowerCase() === b.toLowerCase(), handed = new WeakSet();
   let rebinding = null;
   const keyOf = k => bound.keys[k] ?? k, show = k => k.length === 1 ? k.toUpperCase() : k;
@@ -73,6 +104,14 @@
 #mod-menu header{display:flex;justify-content:space-between;align-items:center}
 #mod-menu header b{font-size:18px;color:var(--accent)}
 #mod-menu nav{display:flex;flex-wrap:wrap;gap:4px}
+#mod-menu .mm-groups{display:grid;grid-template-columns:repeat(3,1fr)}
+#mod-menu .mm-groups button{padding-block:7px}
+#mod-menu .mm-tabs{border-top:1px solid var(--border);padding-top:8px}
+#mod-menu .mm-tabs button{border-color:transparent;background:none}
+#mod-menu .mm-tabs .mm-on{background:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent)}
+#mod-menu header input.mm-find{flex:1;width:auto;margin:0 10px;min-width:0}
+#mod-menu.mm-searching nav{display:none}
+#mod-menu .mm-found{cursor:pointer}
 #mod-menu .mm-on{background:var(--accent);color:var(--bg)}
 #mod-menu .mm-body{zoom:var(--mm-zoom,1);overflow-y:auto;min-height:0;flex:1;overflow-wrap:anywhere}
 #mod-menu section{padding:10px 0;border-top:1px solid var(--border)}
@@ -88,6 +127,6 @@
 #mod-menu .mm-grid button{padding:0 0 4px;border:1px solid var(--border);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer;overflow:hidden}
 #mod-menu .mm-grid img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block}` }));
 
-  window.__modMenu = { el, check, pick, options, refresh, toggle, keysUI, keyOf: k => show(keyOf(k)), show: name => { current = name; if (panel) refresh(true); else toggle(); },
+  window.__modMenu = { el, check, pick, options, refresh, toggle, keysUI, keyOf: k => show(keyOf(k)), show: name => { current = name; wanted = ''; if (panel) refresh(true); else toggle(); },
     tab: (name, make, first) => tabs[first ? 'unshift' : 'push']({ name, make }) }; // first: in front of the other tabs
 })();

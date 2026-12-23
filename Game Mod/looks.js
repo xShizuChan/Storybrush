@@ -112,6 +112,9 @@ button.small{border-radius:8px}
   window.__bubble = window.__sceneImages.guard(v => {
     const on = opt.design === 'Modern', t = colors(), num = h => parseInt(h.slice(1), 16), ink = on ? t[5] : '#e8ddc9';
     if (v.speech.style.color !== ink) v.speech.setColor(ink);
+    const wide = v.speech.text.length > 150 ? 1.7 : 1; // a long speech gets a wider bubble, or it grows up behind the clock
+    v.__wrap ??= v.speech.style.wordWrapWidth;
+    if (v.__wrap && v.speech.style.wordWrapWidth !== v.__wrap * wide) v.speech.setWordWrapWidth(v.__wrap * wide, true);
     if (!on) return false;
     if (v.speech.style.fontFamily !== FONT) v.speech.setFontFamily(FONT);
     const g = v.speechBg, w = Math.max(v.speech.width + 20, 34), h = v.speech.height + 12, x = -w / 2, y = -7 - h, r = Math.min(11, h / 2);

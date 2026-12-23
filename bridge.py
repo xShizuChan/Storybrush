@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from PIL import Image
 from starlette.datastructures import Headers
 import backend
+import shapes
 import sprites
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 import uvicorn
@@ -128,6 +129,11 @@ async def send(client_id, typ, data):
             pass
 
 
+def game_picture(params):
+    with ART.turn():
+        return forge("/sdapi/v1/txt2img", params)
+
+
 async def worker():
     while True:
         pid, wf, client_id = await queue.get()
@@ -140,7 +146,7 @@ async def worker():
             if not ARGS.comfy:  # the same checkpoint and files as the mod's own pictures, whatever is selected in Forge
                 scene_settings()
                 params.update(override_settings=await asyncio.to_thread(ART.pick), override_settings_restore_afterwards=True)
-            res = await asyncio.to_thread(forge, "/sdapi/v1/txt2img", params)
+            res = await asyncio.to_thread(game_picture, params)
             images = []
             for i, b64 in enumerate(res.get("images", [])[: params["batch_size"]]):
                 name = f"{pid}_{i}.png"
@@ -306,6 +312,8 @@ SCENE_DEFAULTS = {  # Anima defaults; edit scene_settings.json for other models 
     "width": 1216, "height": 832, "steps": 32, "cfg_scale": 4, "sampler_name": "ER SDE", "scheduler": "beta",
     "model": "",  # a checkpoint's file name, or part of it; empty picks one by itself
     "sprite_lora": "rpgchara-anima-base1-v1", "sprite_words": "rpgchara", "sprite_hd": True,  # any LoRA that draws walking sheets, and its trigger words
+    "art_lora": "", "art_words": "",  # LoRAs for things, items, places and maps, and their trigger words
+    "wait": True,  # let the player's own pictures in Forge or ComfyUI finish first
     "auto": True, "min_gap_secs": 45}  # auto: draw dialogue as it happens, at most this often
 # A last check for text typed by hand. Pictures asked for by the game are judged in the game, where ages are known.
 MINOR = re.compile(r"\b(child(ren)?|kids?|toddlers?|teen\w*|minors?(?! (?:scar|burn|injur|wound|cut|scratch|bruise|nob))|underage|school[\s-]?(girl|boy|child|uniform)\w*|lolis?|shotas?|little (girl|boy)s?|"
@@ -333,11 +341,16 @@ TYPED_ADULT = re.compile(r"\b(unclothed|strip(s|ped|ping)?|disrob\w*|bras?|swims
                          r"porn\w*|hot ?springs?|midriff|loli\w*|shota\w*)\b", re.I)
 
 
+def unfit(text):
+    """LoRA names and trigger words go into pictures of everyone, children too: nothing adult, and nothing that makes someone younger."""
+    return any(adult(t) or TYPED_ADULT.search(t) or TYPED_MINOR.search(t) for t in (text, re.sub(r"(?<=[a-z])(?=[A-Z])|[\W_\d]+", " ", text)))
+
+
 SAFE_PREFIX = ("safe, wholesome family-friendly anime illustration, everyone fully clothed in modest everyday clothing, "
                "friendly everyday moment, detailed background. ")
 SAFE_NEGATIVE = ("nsfw, explicit, sensitive, questionable, nude, naked, sexual, suggestive, revealing clothes, cleavage, "
                  "underwear, swimsuit, bare midriff, romantic, kissing, ")
-META = ("world", "player", "day", "time", "place")  # for the storybook
+META = ("world", "player", "day", "time", "place", "game", "kind", "title")  # for the storybook
 scenes, scene_queue, last_auto = [], asyncio.Queue(), [0]
 
 
@@ -358,7 +371,7 @@ def scene_settings():
             os.replace(SETTINGS_FILE, SETTINGS_FILE + ".bad")
     if not os.path.isfile(SETTINGS_FILE):
         save_settings(st)
-    ART.prefer = str(st["model"]).strip()
+    ART.prefer, ART.wait = str(st["model"]).strip(), bool(st["wait"])
     return st
 
 
@@ -382,8 +395,15 @@ def sprite_lora(st, names):
     """The player's sprite LoRAs as prompt tags, or a known one when theirs aren't there. Empty means they chose None."""
     if not st["sprite_lora"]:
         return ""
-    mine = [(n, w) for n, w in lora_list(st["sprite_lora"]) if n in names] or [(n, 1.0) for n in sorted(names) if "rpgchara" in n.lower()][:1]
+    mine = [(n, w) for n, w in lora_list(st["sprite_lora"]) if n in names and not unfit(n)] or [(n, 1.0) for n in sorted(names) if "rpgchara" in n.lower()][:1]
     return " ".join(f"<lora:{n}:{w:g}>" for n, w in mine)
+
+
+def art_lora(st):
+    """The player's LoRAs for things and places with their words, for the front of a prompt."""
+    names = ART.loras() if st["art_lora"] else ()
+    tags = "".join(f"<lora:{n}:{w:g}> " for n, w in lora_list(st["art_lora"]) if n in names and not unfit(n))
+    return tags + (f"{st['art_words']}, " if tags and st["art_words"] and not unfit(st["art_words"]) else "")
 
 
 def check_model(safe):
@@ -460,7 +480,7 @@ async def scene_worker():
         sc = await scene_queue.get()
         try:
             st = scene_settings()
-            params = {k: v for k, v in st.items() if k not in ("prefix", "auto", "min_gap_secs", "sprite_lora", "sprite_words", "sprite_hd", "model")}
+            params = {k: v for k, v in st.items() if k not in ("prefix", "auto", "wait", "min_gap_secs", "sprite_lora", "sprite_words", "sprite_hd", "art_lora", "art_words", "model")}
             prompt, negative = st["prefix"] + sc["prompt"], st["negative_prompt"]
             if sc["safe"]:  # a minor is in the scene: fixed style, never the user's own prefix or LoRAs
                 prompt = SAFE_PREFIX + re.sub(r"<[^>]*>", "", sc["prompt"])
@@ -493,7 +513,8 @@ async def post_sprite(req: Request):
         return JSONResponse({"error": "no look to draw"}, 400)
     st = scene_settings()
     gender = {"female": "1girl", "male": "1boy"}.get(str(body.get("gender", "")).lower(), "1other")
-    params = {"prompt": f"{st['sprite_words']}, {gender}, {look}, fully clothed, chibi, full body, multiple views, turnaround, walking, "
+    words = "" if unfit(st["sprite_words"]) else f"{st['sprite_words']}, "  # checked again: the file can be edited by hand
+    params = {"prompt": f"{words}{gender}, {look}, fully clothed, chibi, full body, multiple views, turnaround, walking, "
                         "transparent background, white background, a sprite sheet of full-body pixel art characters arranged in a 3\u00d74 grid, "
                         "featuring front, side, and back views.",
               "negative_prompt": (SAFE_NEGATIVE if body.get("safe") else "nude, ") + "black background, dark background, cropped, text, watermark, blurry, different characters, effects",
@@ -521,15 +542,21 @@ async def post_sprite(req: Request):
 # Things in the world (barrels, beds, trees), redrawn once for each kind of thing.
 PROP_STYLES = {"Anime": "anime style, clean lineart, cel shading, ", "Painted": "hand painted storybook style, soft brushwork, gentle outline, ",
                "Pixel art": "pixel art, 16-bit game sprite, clean pixels, "}
+PROP_NEGATIVE = ("1girl, 1boy, person, human, hand, holding, fingers, arm, animal, character, face, text, label, watermark, signature, logo, cast shadow, drop shadow, ball, floor, grass, ground, wall, room, scenery, isometric, "
+                 "three-quarter view, corner view, rotated, diagonal, tilted, neon colors, multiple views, multiple objects, cropped, blurry, lowres, sketch, flat color, white outline, sticker, worst quality")
+ITEM_NEGATIVE = PROP_NEGATIVE.replace("three-quarter view, corner view, rotated, diagonal, tilted, ", "close-up, out of frame, reflection, colored shadow, ")  # a sword may lie at an angle
+BOOKS = re.compile(r"book|tome|grimoire|journal|diary|ledger|codex|novel|bible|manual|page", re.I)  # anything else easily comes out lying on a spell book
+PALE = re.compile(r"\b(white|marble|porcelain|ivory|bone|linen|cotton|glass|crystal|potion|bottle|vial|flask|phial|elixir|ice|snow|paper|parchment|pearl|mirror|silver|milk|egg)", re.I)
 
 
 @app.post("/prop")
 async def post_prop(req: Request):
-    """{"name", "look", "words", "aspect", "scale", "style", "item"} -> transparent PNG. words: what the player asked for."""
+    """{"name", "look", "words", "style"} and {"shape", "size", "tall"} for a thing or {"item": true} -> transparent PNG. words: what the player asked for."""
     try:
         body = json.loads(await req.body())
         name, look, words = (re.sub(r"<[^>]*>", "", str(body.get(k) or "")).strip()[:300] for k in ("name", "look", "words"))
-        aspect, scale = min(4., max(.25, float(body.get("aspect") or 1))), min(1., max(.4, float(body.get("scale") or 1)))
+        kind, item = str(body.get("shape")), bool(body.get("item"))
+        (wide, deep), tall = (min(8., max(.5, float(n))) for n in (body.get("size") or (1, 1))), min(8., max(.05, float(body.get("tall") or 1)))
     except Exception:
         return JSONResponse({"error": "bad request"}, 400)
     if not name:
@@ -537,24 +564,46 @@ async def post_prop(req: Request):
     text = f"{name} {look} {words}"
     if adult(IN_PROPS.sub(" , ", text)) or TYPED_MINOR.search(text) and (adult(text) or TYPED_ADULT.search(text)):  # two lovers on a painting are fine, two kids are not
         return JSONResponse({"error": "not suitable for a prop"}, 422)
-    scene_settings()
-    w, h = (round((768 * 768 * f) ** .5 / 64) * 64 for f in (aspect, 1 / aspect))
-    view = "item icon, front view, nobody wearing it" if body.get("item") else "one wide piece, horizontal, symmetrical, straight front view from a high angle, looking down at it, top surface visible" if aspect > 1.3 else "seen from directly above, top-down view, vertical" if aspect < .8 else "high angle view, straight front view, symmetrical" if body.get("big") else "high angle view, front view"
-    params = {"prompt": f"masterpiece, best quality, no humans, still life, object focus, {PROP_STYLES.get(body.get('style'), PROP_STYLES['Anime'])}"
-                        f"single {name}, {f'({words}:1.3), ' if words else ''}{look or name}, video game asset, centered, full object in view, {view}, natural muted colors, simple background, white background",
-              "negative_prompt": SAFE_NEGATIVE + "1girl, 1boy, person, hand, hands, holding, fingers, arm, animal ears, character, face, text, label, watermark, shadow, drop shadow, "
-                                 "ball, floor, room, scenery, isometric, diagonal, neon colors, multiple views, multiple objects, cropped, blurry, sticker, white outline, glowing, worst quality",
-              "width": w, "height": h, "steps": 24, "cfg_scale": 4.5, "sampler_name": "Euler a", "scheduler": "beta"}
+    st, style = scene_settings(), PROP_STYLES.get(body.get("style"), PROP_STYLES["Anime"])
+    if re.search(r"\bstair|\bsteps\b", name, re.I):
+        kind = "stairs down" if re.search(r"\bdown|cellar|basement|descend", name, re.I) else "stairs"
+    elif re.search(r"\bstatue|\bsculpture|\bbust\b|\bidol\b|\bgargoyle|\bscarecrow|\bsuit of armou?r|\bmannequin", name, re.I):
+        kind = "statue"
+    elif re.search(r"\bfountain", name, re.I):
+        kind = "fountain"
+    elif kind not in shapes.KINDS:
+        kind = "box"
+    about, free = shapes.KINDS[kind]
+    params = {"steps": 24, "cfg_scale": 4.5, "sampler_name": "Euler a", "scheduler": "beta", "negative_prompt": SAFE_NEGATIVE + PROP_NEGATIVE}
+    wish = f"({words}:1.3), " if words else ""
+    if item:
+        params.update(width=768, height=768, prompt=f"masterpiece, best quality, no humans, still life, object focus, {style}item icon, a single {name}, {wish}{look or name}, "
+                      "small in the middle, all of it in view from end to end, wide empty margin, nobody wearing it, rich shading, crisp details, soft light from the top left, simple background, white background",
+                      negative_prompt=SAFE_NEGATIVE + ("" if BOOKS.search(text) else "book, tome, ") + ITEM_NEGATIVE)
+    else:  # painted over a rough drawing, so it has the right proportions and is seen from the same side as everything else
+        wide, box = shapes.size(kind, wide, deep, tall)
+        rough = io.BytesIO()
+        shapes.guide(kind, wide, deep, tall, box, shapes.tint(f"{words} {look} {name}")).save(rough, "PNG")
+        if kind == "box" and tall >= 1.2 and wide * deep >= 2:
+            about, free = "large machine or piece of furniture standing on the floor", .85
+        if kind == "statue":  # these do look like someone
+            params["negative_prompt"] = SAFE_NEGATIVE + PROP_NEGATIVE.replace("1girl, 1boy, person, human, hand, holding, fingers, arm, animal, character, face, ", "real person, skin, ")
+        view = "" if kind == "flat" else "(straight-on front view:1.4), (symmetrical:1.2), orthographic front elevation, camera directly in front, both sides hidden, "
+        params.update(width=box[0], height=box[1], init_images=[base64.b64encode(rough.getvalue()).decode()], denoising_strength=free,
+                      prompt=f"masterpiece, best quality, no humans, still life, object focus, {style}RPG game asset, a single {name}, {wish}{look or name}, {about}, {view}"
+                             "crisp details, rich shading, detailed materials, soft light from the top left, natural colors, isolated on plain white background, white background")
     try:
+        params["prompt"] = await asyncio.to_thread(art_lora, st) + params["prompt"]
         for attempt in range(3):
             png = await asyncio.to_thread(ART.draw, {**params, "seed": -1})
             try:
                 out = io.BytesIO()
-                (await asyncio.to_thread(sprites.cut_prop, Image.open(io.BytesIO(png)), aspect, scale, attempt < 2)).save(out, "PNG")
+                (await asyncio.to_thread(sprites.cut_prop, Image.open(io.BytesIO(png)), 1 if item else None, 1, attempt < 2, bool(PALE.search(text)))).save(out, "PNG")
                 print(f"[bridge] prop :: {name}")
                 return Response(out.getvalue(), media_type="image/png")
             except ValueError as e:
                 error = str(e)
+                print(f"[bridge] {name}: {error}")
         return JSONResponse({"error": error}, 422)
     except Exception as e:
         return failed("prop", e)
@@ -589,25 +638,25 @@ async def get_choices():
         models, loras = await asyncio.to_thread(ART.models), sorted(await asyncio.to_thread(ART.loras), key=str.lower)
     except Exception as e:
         return failed("choices", e)
-    return {"models": models, "loras": loras, "model": backend.chosen(ART.prefer, models) or "", "sprite_hd": st["sprite_hd"], "sprite_words": st["sprite_words"],
+    return {"models": models, "loras": loras, "model": backend.chosen(ART.prefer, models) or "", "sprite_hd": st["sprite_hd"], "wait": st["wait"], "sprite_words": st["sprite_words"], "art_lora": "|".join(f"{n}:{w:g}" for n, w in lora_list(st["art_lora"]) if n in loras), "art_words": st["art_words"],
             "sprite_lora": "|".join(f"{n}:{w}" for n, w in re.findall(r"<lora:([^:>]+):([\d.]+)>", sprite_lora(st, loras)))}
 
 
 @app.put("/choices")  # PUT, like /auto: other websites can't reach it
 async def put_choices(req: Request):
     body = await req.json()
-    new = {k: re.sub(r"[<>]", "", str(body[k])).strip()[:200] for k in ("model", "sprite_lora", "sprite_words") if k in body}
-    if any(adult(new.get(k, "").replace("_", " ")) for k in ("sprite_lora", "sprite_words")):  # sprites are also drawn for children
-        return JSONResponse({"error": "That one isn't suitable for walking sprites"}, 422)
-    if new.get("sprite_lora"):  # several can be mixed, each with its own strength
-        mixed, have = lora_list(new["sprite_lora"]), await asyncio.to_thread(ART.loras)
-        if any(n not in have for n, _ in mixed):
-            return JSONResponse({"error": "That file isn't there anymore"}, 404)
-        new["sprite_lora"] = "|".join(f"{n}:{w:g}" for n, w in mixed)
+    new = {k: re.sub(r"[<>]", "", str(body[k])).strip()[:1000 if k.endswith("_lora") else 200] for k in ("model", "sprite_lora", "sprite_words", "art_lora", "art_words") if k in body}
+    if any(unfit(v) for k, v in new.items() if k != "model"):
+        return JSONResponse({"error": "That one isn't suitable for this"}, 422)
+    for key in ("sprite_lora", "art_lora"):
+        if new.get(key):  # several can be mixed, each with its own strength
+            mixed, have = lora_list(new[key]), await asyncio.to_thread(ART.loras)
+            if any(n not in have for n, _ in mixed):
+                return JSONResponse({"error": "That file isn't there anymore"}, 404)
+            new[key] = "|".join(f"{n}:{w:g}" for n, w in mixed)
     if new.get("model") and new["model"] not in await asyncio.to_thread(ART.models):
         return JSONResponse({"error": "That file isn't there anymore"}, 404)
-    if "sprite_hd" in body:
-        new["sprite_hd"] = bool(body["sprite_hd"])
+    new.update({k: bool(body[k]) for k in ("sprite_hd", "wait") if k in body})
     save_settings({**scene_settings(), **new})
     scene_settings()
     return {"ok": True}
@@ -618,7 +667,7 @@ KINDS = {
     "portrait": ("masterpiece, best quality, anime illustration, {}, solo, upper body portrait, looking at viewer, fully clothed, detailed eyes, detailed shading, soft lighting, plain white background, simple background", 832, 1088),
     "animal": ("masterpiece, best quality, anime illustration, {}, solo, animal focus, upper body portrait, detailed eyes, detailed shading, soft lighting, plain white background, simple background", 832, 1088),
     "perk": ("masterpiece, best quality, anime game skill icon, {}, emblem, one clear big shape filling the whole picture, close-up, detailed shading, glowing accents, dark simple background, no humans, no text", 768, 768),
-    "place": ("anime background art, beautiful scenery, wide establishing shot, detailed environment, atmospheric light, no humans. {}", 1344, 768),
+    "place": ("masterpiece, best quality, highly detailed, no humans, scenery, painterly anime background art. {} Wide establishing shot at eye level, foreground framing, clear focal point, deep perspective, rich color, light and shadow, volumetric light", 1344, 768),
     "dream": ("surreal dreamlike anime painting, floating shapes, soft glowing mist, impossible sky, strange scale, pastel and deep blue light. {}", 1216, 832),
     "photo": ("anime illustration, group picture, everyone looking at viewer, full faces visible, warm light. {}", 1216, 832),
     "monster": ("old bestiary illustration, ink and watercolor on aged parchment, single creature, full body, side view, no text. {}", 1024, 1024),
@@ -638,14 +687,18 @@ async def post_art(req: Request):
         return JSONResponse({"error": "bad request"}, 400)
     if body["kind"] == "photo":
         width, height = size(shape(body), width * height)
+        if body.get("people") == 1:  # "group picture" fills it with strangers and copies
+            template = template.replace("group picture, everyone looking at viewer, full faces", "solo, looking at viewer, full face")
     st, safe = scene_settings(), bool(body.get("safe"))
     params = {"prompt": ("safe, wholesome, fully clothed in modest everyday clothing. " if safe else "") + template.format(text),
-              "negative_prompt": (SAFE_NEGATIVE if safe else "") + st["negative_prompt"] + ", signature, frame, border" + (", flat color, anime screencap, sketch, nude" if body["kind"] in ("portrait", "animal") else ""),
+              "negative_prompt": (SAFE_NEGATIVE if safe or body["kind"] in ("perk", "place") else "") + st["negative_prompt"] + ", signature, frame, border" + (", flat color, anime screencap, sketch, nude" if body["kind"] in ("portrait", "animal") else ""),
               "width": width, "height": height, "seed": seed,
               **{k: st[k] for k in ("steps", "cfg_scale", "sampler_name", "scheduler")}}
     try:
         await asyncio.to_thread(check_model, safe)
         print(f"[bridge] {body['kind']} :: {text[:80]}")
+        if body["kind"] in ("perk", "place"):
+            params["prompt"] = await asyncio.to_thread(art_lora, st) + params["prompt"]
         img = Image.open(io.BytesIO(await asyncio.to_thread(ART.draw, params)))
         if body["kind"] in ("portrait", "animal"):
             img = await asyncio.to_thread(sprites.cut_portrait, img)
@@ -684,6 +737,12 @@ async def post_scene(req: Request):
     scenes.append(sc)
     await scene_queue.put(sc)
     return sc
+
+
+@app.get("/waiting")
+async def get_waiting():
+    """The drawing program's name while it's busy with something of the player's own and a picture waits for it."""
+    return {"waiting": ART.name if ART.waiting else None}
 
 
 @app.get("/auto")

@@ -122,7 +122,7 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   const size = { me: 900, far: 256, near: 256, cat: 256, perk1: 256 };
   w.entities = [w.player, man('far', 9), man('near', 2), { ...man('cat', 12), gender: undefined }];
   let works = true; const made = [], failed = [];
-  Object.assign(window.__sceneImages, { online: async () => true, turn: () => true, making: () => null, bridge: async (p, b) => { asked.push(b.kind); return { ok: works, blob: async () => 'pic' }; } });
+  Object.assign(window.__sceneImages, { online: async () => true, turn: () => true, making: () => null, bridge: async (p, b) => { if (p === '/waiting') return { json: async () => ({ waiting: null }) }; asked.push(b.kind); return { ok: works, blob: async () => 'pic' }; } });
   Object.defineProperty(window.__sceneImages, 'world', { get: () => w, configurable: true });
   const regen = type => e => window.__artMake({ type, ownerId: e.id, subject: e }).then(r => (made.push([e.id, r]), size[e.id] = 832), () => failed.push(e.id));
   const kept = []; Object.assign(window, { vivarium: { storeMkdir: async () => {}, storeWrite: async f => kept.push(f) }, __modMenu: { el, options: o => o, tab() {}, refresh() {}, check() {}, pick() {} }, __artChanged() {}, __artRead: async id => ({ size: 1, width: size[id], height: size[id], arrayBuffer: async () => 'old' }), __artFace: regen('portrait'), __artPerk: regen('perk') });
@@ -162,4 +162,97 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   for (let t = 3000; t < 9e5; t += 5000) frame(t); assert(Math.abs(frame(9e5).scaleY - 1) < .02, 'the size never drifts');
   e.dead = true; const dead = frame(9e5 + 50); assert(dead.scaleX === 1 && dead.scaleY === 1 && dead.x === 0, 'dead: no movement');
   console.log('movement OK');
+}
+// The same person in every picture: what the look leaves open is filled in, always the same, and never with a word that isn't fit for a child.
+{
+  window.__spriteCatalog = { 'peasant-woman': { archetype: 'peasant', description: 'medieval peasant woman in a plain brown dress and apron' }, 'brute-man': { archetype: 'brute', description: 'male barbarian in a fur loincloth, bare chest' }, 'blacksmith-man': { archetype: 'blacksmith', description: 'male blacksmith in a brown leather apron over a white shirt' }, wolf: { archetype: 'wolf', quadruped: true, description: 'gray wolf' },
+    'rogue-man': { archetype: 'rogue', description: 'male rogue in a green hooded tunic and leather boots, holding a dagger' } };
+  const { full, crowd, kin, isYoung: young, ADULT } = window.__sceneImages, one = (name, look, extra = {}) => npc(name, look, 1, { gender: 'female', animationId: 'peasant-woman', ...extra });
+  const wren = one('Wren', "Young woman, loose brown braid, wool scarf, surveyor's jacket"), a = full(wren);
+  assert.equal(a, full({ ...wren, id: 'other', pos: [9, 9] }), 'the same everywhere');
+  assert(/surveyor's brown jacket/.test(a) && /wool (?!scarf)\w+.* scarf/.test(a) && /eyes/.test(a) && !/ hair/.test(a) && !/dress/.test(a), a);
+  assert(/short messy dark brown hair, full dark brown beard/.test(full(one('Bram', 'Burly man, apron', { gender: 'male', animationId: 'blacksmith-man' }))) && !/beard/.test(full(one('Tim', 'Young man, apron', { gender: 'male', animationId: 'blacksmith-man' }))), 'hair and beard of the walking sprite');
+  assert(/wearing a? ?plain brown dress and apron/.test(full(one('Mabel', 'Gaunt farm wife, brown wool hood'))), 'no clothes in the look: those of the walking sprite');
+  assert(/wearing red dress and /.test(full(one('Mabel', 'Gaunt farm wife', { spriteColor: '#b52a22' })).replace('plain ', '')), 'in the color of the walking sprite');
+  assert(/grey hair/.test(full(one('Godric', 'Farmer, grey beard', { gender: 'male' }))), 'hair like the beard');
+  assert(!/hair/.test(full(one('Oda', 'Bald man, red robe', { gender: 'male' }))));
+  assert.equal(full(npc('Wolf 1', 'Gaunt grey wolf', 1, { animationId: 'wolf' })), 'Gaunt grey wolf');
+  assert(!/hair|eyes/.test(full(one('Rattles', 'Grinning skeleton in rusted mail', { gender: 'male' }))));
+  const gang = [1, 2].map(n => one(`Forest brigand ${n}`, 'Bearded brigand, olive cap', { gender: 'male', id: 'b' + n, npcTemplate: { name: 'Forest brigand' }, animationId: 'rogue-man' }));
+  assert(kin(gang[0]) === kin(gang[1]) && full(gang[0]) === full(gang[1]), 'one look for all of a kind');
+  for (const kid of [one('Tom', 'Village boy', { gender: 'male', animationId: 'brute-man' }), one('Nell', 'Freckled shepherd girl, brown braids, wool shawl')]) assert(young(kid) && !ADULT.test(full(kid)) && /cloth|shawl/.test(full(kid)), full(kid));
+  // The age rule: nothing from the walking sprite or the worn items may weaken it.
+  window.__spriteCatalog['student-woman'] = { archetype: 'student', description: 'female student in a navy blue blazer school uniform with a backpack' };
+  window.__spriteCatalog['steampunk-woman'] = { archetype: 'steampunk', description: 'steampunk woman in a brown corset and skirt with brass goggles' };
+  assert(!/school|uniform/.test(full(one('Ada', 'Calm woman', { animationId: 'student-woman' }))), 'an adult is never put in a school uniform');
+  const teen = one('Tess', 'Freckled girl', { animationId: 'steampunk-woman', voiceProfile: { age: ['Teen'] } });
+  assert(young(teen) && /simple \w+( \w+)? clothes/.test(full(teen)) && !/corset|skirt/.test(full(teen)), full(teen));
+  const lady = one('Vera', 'Calm woman', { animationId: 'steampunk-woman' });
+  assert(/corset/.test(full(lady)) && !/corset|skirt/.test(full(lady, 'Calm girl', '', true)), 'plain clothes whenever the picture has to be a safe one');
+  const mixed = describe(world([lady, one('Nell', 'Freckled little girl, brown braids')]), [line('Vera', 'Nell')]);
+  assert(mixed.skip || mixed.safe && !/corset/.test(mixed.prompt), 'and for everyone next to a child');
+  window.__spriteCatalog['dwarf-man'] = { archetype: 'dwarf', description: 'male dwarf in steel armor' };
+  assert(!/beard/.test(full(one('Pim', 'Stocky boy', { gender: 'male', animationId: 'dwarf-man' }))));
+  assert(!/t-\w+ shirt|top \w+ hat/.test(full(one('Rob', 'Man, t-shirt, top hat', { gender: 'male' }))));
+  for (const color of ['#000000', '#ffffff', '#6b5a40', '#c4421c', '#3a78b8']) assert(!/undefined|NaN/.test(full(one('X', 'Woman', { spriteColor: color }))), color);
+  assert.equal(crowd([wren, gang[0], gang[1]]), '1girl, 2boys'); assert.equal(crowd([wren]), '1girl, solo');
+  assert(describe(world([wren]), [line('Wren', 'Rowan')]).prompt.includes(a), 'scenes use it too');
+  console.log('looks OK');
+}
+// Suggested replies fit what was said.
+{
+  const node = () => ({ append() {}, replaceChildren() {}, addEventListener() {}, dataset: {}, style: {}, classList: { toggle() {} } });
+  Object.assign(globalThis, { document: { createElement: node, querySelector: () => null, querySelectorAll: () => [], body: node(), head: node(), addEventListener() {} }, innerWidth: 9, innerHeight: 9, setInterval() {} });
+  Object.assign(window.__modMenu, { el: node }); window.__map = {}; window.addEventListener = () => {};
+  (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'helper.js'), 'utf8'));
+  const { replies } = window.__helper;
+  for (const [said, want] of [['Follow me, the keep is this way.', 'Lead the way'], ['Could you bring me some herbs?', "I'll help you"], ['That will be 40 silver.', "I'll take it"], ['Hand over your purse or bleed!', "I don't want any trouble"], ['And who are you?', 'My name is Wren'],
+    ['Farewell, friend.', 'Goodbye'], ['Thank you for the map.', "You're welcome"], ['Have you seen the wolves?', 'Yes'], ['What brings you out so early?', 'Let me explain'], ['Good morning to you.', "Hello! What's new here?"], ['The mill has been quiet lately.', 'Tell me more'], ['Did you clean the plates, or are you sleeping?', 'Yes']])
+    assert.equal(replies(said, 'Wren Ashdown')[0], want, said);
+  console.log('replies OK');
+}
+// First person: which side of someone you see, and where the walls are.
+{
+  (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'first-person.js'), 'utf8'));
+  const { row, edges, crosses } = window.__firstPerson;
+  assert.deepEqual([row(270, 90), row(90, 90), row(180, 90), row(0, 90), row(0, 0), row(180, 0), row(-90, 450)], [0, 4, 2, 6, 4, 0, 0], 'front, back and sides');
+  const room = (x, openings) => ({ position: [x, 0], size: [3, 2], wall: 'brick', openings });
+  const { walls, gaps } = edges([room(0, [[2, 0, 'e'], [1, 1, 'n'], [0, 0, 'w']]), room(3, [[3, 0, 'w']]), { position: [0, 0], size: [9, 9] }]);
+  assert.deepEqual([...gaps.keys()].sort(), ['0,0,1', '1,2,0', '3,0,1'], 'a doorway needs both rooms to be open');
+  assert.equal(walls.size, 18 - 3);
+  assert(edges([room(0, [[2, 0, 'e']]), room(3, [])]).walls.has('3,0,1'), 'closed by the room next door');
+  assert(crosses([0, 0], [2, 2], [0, 2, 2, 0]) && !crosses([0, 0], [.5, .5], [0, 2, 2, 0]));
+  console.log('first person OK');
+}
+// Rooms: everything stands where it belongs, nothing overlaps, every door stays free.
+{
+  (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'rooms.js'), 'utf8'));
+  const { arrange, details, fit, kindOf, roleOf, sizeOf } = window.__rooms;
+  let id = 0;
+  const thing = (name, pos, size = [1, 1], heightM = 1, more = {}, own = {}) => ({ id: `o${++id}`, type: 'object', name, pos, size, objectTemplate: { name, size, heightM, walkability: 0, ...more }, ...own });
+  assert.deepEqual(['Bookshelf', 'Oak table', 'Aether-Oak', 'Lantern post', 'Herb planter', 'Bunk bed', 'Cooking pot', 'Woven rug', 'Potbellied stove'].map(name => kindOf({ name })), ['shelf', 'table', 'tree', 'pole', 'box', 'bed', 'round', 'flat', 'box']);
+  assert.deepEqual(['Workbench', 'Oak bench', 'Prayer bench', 'Fallen log', 'Anvil', 'Wooden cart', 'Teller counter', 'Crate'].map(name => roleOf({ name, size: [1, 1] })), ['wall', 'seat', 'rows', 'stay', 'middle', 'stall', 'counter', 'pile']);
+  assert.deepEqual(sizeOf({ name: 'Bookshelf', size: [1, 2], heightM: 2 }), [2, 1], 'shelves show their front');
+  const room = { id: 'r', name: 'Bedroom', position: [0, 0], size: [8, 7], wall: 'wood', ground: 'wood', openings: [[0, 3, 'w'], [4, 0, 's']] };
+  const door = { ...thing('Door', [0, 3], [0, 1]), objectTemplate: { name: 'Door', door: 'door' } }, stairs = thing('Staircase up', [7, 0], [1, 1], 1, {}, { portal: { to: 'x' } });
+  const all = [door, stairs, thing('Bed', [1, 0], [1, 2], .5, { forSleep: true }), thing('Bed', [3, 1], [1, 2], .5, { forSleep: true }), thing('Bookshelf', [6, 3], [1, 2], 2), thing('Oak table', [2, 4], [2, 1], .8), thing('Chair', [6, 6], [1, 1], .9), thing('Rug', [0, 0], [3, 2], .02), thing('Crate', [5, 2])];
+  const w = { regions: [room], entities: all };
+  const apply = plan => { for (const { e, pos, size, rot } of plan) Object.assign(e, { pos, size, rot }); };
+  apply(arrange(w, room));
+  const at = name => all.filter(e => e.name === name), cells = e => Array.from({ length: e.size[0] * e.size[1] }, (_, i) => `${e.pos[0] + i % e.size[0]},${e.pos[1] + (i / e.size[0] | 0)}`);
+  assert(at('Bed').every(b => b.pos[1] + 2 === 7), 'beds to the back wall'); assert.deepEqual(stairs.pos, [7, 0], 'stairs stay');
+  const [t] = at('Oak table'), [c] = at('Chair');
+  assert(Math.max(c.pos[0] - t.pos[0] - 1, t.pos[0] - c.pos[0], c.pos[1] - t.pos[1], t.pos[1] - c.pos[1]) === 1, 'the chair stands at the table');
+  const solid = all.filter(e => e !== door && e.name !== 'Rug').flatMap(cells);
+  assert.equal(new Set(solid).size, solid.length, 'nothing overlaps');
+  assert(!['0,3', '1,3', '4,0', '4,1'].some(k => solid.includes(k)), 'doorways stay free');
+  const before = JSON.stringify(all.map(e => e.pos)); apply(arrange(w, room)); assert.equal(JSON.stringify(all.map(e => e.pos)), before, 'doing it again changes nothing');
+  const list = details(w, room, [room]);
+  assert(list.some(o => o.on === 'wall') && list.every(o => o.on !== 'up' || !solid.includes(`${Math.floor(o.x)},${Math.floor(o.y)}`)), 'plants stand where nothing else is');
+  const post = fit(thing('Lantern post', [0, 0], [1, 1], 3), [.3, 0, .7, 1], 512, 1024), shelf = fit(all.find(e => e.name === 'Bookshelf'), [0, 0, 1, 1], 500, 500);
+  assert(post.high > 2.2 && Math.abs(post.wide / post.high - .2) < .03, 'a lamp is tall and keeps its proportions'); assert(Math.abs(shelf.mid + shelf.high / 2 - .45) < .02, 'it stands on the bottom of its spot');
+  const camp = { id: 'c', name: 'Camp', position: [0, 0], size: [20, 20], ground: 'grass', shape: 'organic', openings: [] }, tents = [1, 4, 9, 14].map(x => thing('Tent', [x, 9], [2, 2], 2)), edge = thing('Tent', [0, 0], [2, 2], 2);
+  const plan = arrange({ regions: [camp], entities: [...tents, edge] }, camp);
+  assert(plan.every(({ e, pos }) => e !== edge && pos.every(n => n >= 3 && n <= 15)), 'a camp has wavy edges: nothing moves out to them');
+  console.log('rooms OK');
 }

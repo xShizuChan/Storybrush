@@ -104,11 +104,15 @@
 
   // The next open step of the quest you follow, matched to a place or person it names.
   let questCache = {};
-  function questSpot(w) {
-    const q = w.quests.find(x => x.id === w.trackedQuestId && x.status === 'active') ?? w.quests.find(x => x.status === 'active');
+  function questStep(w) { // in words
+    const id = w.trackedQuest?.id ?? w.trackedQuestId, q = w.quests?.find(x => x.id === id && x.status === 'active') ?? w.quests?.find(x => x.status === 'active'); // the game keeps the quest itself while you play, and its id in a save
     const step = n => { if (!n || n.current >= n.target) return null; for (const p of n.prerequisites ?? []) { const s = step(p); if (s) return s; } return n.text; };
     let text = null;
     for (const o of q?.objectives ?? []) if ((text = step(o.root))) break;
+    return text;
+  }
+  function questSpot(w) {
+    const text = questStep(w);
     if (!text) return null;
     const key = `${text}|${w.regions.length}|${w.entities.length}`;
     if (questCache.key !== key || questCache.w !== w || questCache.best?.e?.dead) {
@@ -428,7 +432,7 @@
     wrap.append(open);
   }, 1000);
   window.addEventListener('contextmenu', e => { if (e.target.closest?.('.minimap-wrap')) { e.preventDefault(); e.stopPropagation(); openMap(); } }, true);
-  window.__map = { openMap, toward, places, quest, where, faceOf };
+  window.__map = { openMap, toward, places, quest, step: questStep, where, faceOf };
 
   function apply() {
     window.__mapOwn = opt.ownMap;

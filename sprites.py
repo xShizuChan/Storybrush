@@ -112,8 +112,9 @@ def cut_portrait(img):
     return Image.fromarray(np.dstack([rgb, alpha * 255]).astype(np.uint8))
 
 
-def cut_prop(img, aspect=1., scale=1., one=False):
-    """One object on white -> transparent picture of the given width/height, standing on the bottom edge."""
+def cut_prop(img, aspect=1., scale=1., one=False, pale=False):
+    """One object on white -> transparent picture of the given width/height, standing on the bottom edge. No aspect: in its own proportions.
+    pale: white or see-through in itself (marble, glass), so white spots inside it stay."""
     rgb = np.asarray(img.convert("RGB")).astype(int)
     low, spread = rgb.min(axis=2), rgb.max(axis=2) - rgb.min(axis=2)
 
@@ -124,12 +125,21 @@ def cut_prop(img, aspect=1., scale=1., one=False):
     bg = outside(low >= 238)
     if bg.mean() < .08:
         raise ValueError("no plain background")
-    soft = outside((low >= 150) & (spread <= 34))  # also takes the pale shadow on the ground; a drawn outline stops it
+    if one and max((side < 200).mean() for side in (low[0], low[-1], low[:, 0], low[:, -1])) > .02:
+        raise ValueError("ran off the picture")
+    rows = np.flatnonzero((~bg).mean(axis=1) > .01)
+    ground = np.arange(len(low))[:, None] > (rows[0] * .6 + rows[-1] * .4 if len(rows) else 0)  # higher up it would be a shiny helmet, not a shadow
+    soft = outside((low >= np.where(ground, 150, 225)) & (spread <= 34))  # also takes the pale shadow on the ground; a drawn outline stops it
     if (soft & ~bg).sum() < .3 * (~bg).sum():
         bg = soft
+    # Darker shadows: gray without a hard edge between them and the background.
+    smooth = ndimage.gaussian_gradient_magnitude(low.astype(float), 1) < 6
+    shadow = ndimage.binary_dilation(outside(bg | ground & (low >= 95) & (spread <= 34) & smooth), iterations=3) & ground & (low >= 95) & (spread <= 34)
+    if (shadow & ~bg).sum() < .3 * (~bg).sum():
+        bg |= shadow
     # Gaps between legs and spokes: pure background color, or the flat bluish shadow it draws on the ground.
     cool = (low >= 120) & (spread >= 5) & (spread <= 60) & (rgb[..., 2] >= rgb.max(axis=2)) & (np.arange(len(low))[:, None] > .4 * len(low))
-    for mask, least, even in ((low >= 250, .0004, 7), (cool, .001, 15)):
+    for mask, least, even in () if pale else ((low >= 250, .0004, 7), (cool, .003, 15)):
         lab, n = ndimage.label(mask & ~bg)
         if not n:
             continue
@@ -150,6 +160,11 @@ def cut_prop(img, aspect=1., scale=1., one=False):
     cut = cut.crop(cut.getbbox())
     if cut.width < 40 or cut.height < 40:
         raise ValueError("too small")
+    if not aspect:
+        cut.thumbnail((496, 496), Image.LANCZOS)
+        out = Image.new("RGBA", (512, 512))  # the game stretches other sizes to 256, 512 or 1024 on each side; it finds the edges of the thing itself
+        out.paste(cut, ((512 - cut.width) // 2, 504 - cut.height))
+        return out
     w, h = (512, round(512 / aspect)) if aspect >= 1 else (round(512 * aspect), 512)
     k = min(w * .97 / cut.width, h * .97 / cut.height) * scale
     kx = min(k * 1.3, w * .97 / cut.width) if aspect > 1.3 else k  # fences and tables should fill their tiles

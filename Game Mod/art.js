@@ -1,7 +1,7 @@
 // World art: redraws the things in the world (barrels, beds, trees) through the bridge and swaps the floors for painted ones.
 // The game's own pictures are never touched; the installer lets the game ask here first. New pictures are kept in forge-art/props/.
 (() => {
-  const { toast, OFFLINE, bridge, turn, making, online, isYoung, refusal, look: looks, who, ADULT, down, put } = window.__sceneImages;
+  const { toast, OFFLINE, bridge, turn, making, online, isYoung, refusal, look: looks, full, who, ADULT, down, put } = window.__sceneImages;
   const { el, check, pick, options, refresh, tab } = window.__modMenu;
   const store = window.vivarium, DIR = 'forge-art/props/';
   const opt = options({ props: 'Anime', floors: 'Painted', noGlow: true, propsAuto: true, items: true, progress: 'Small', speed: 'Easy on my PC', portraits: null });
@@ -39,14 +39,14 @@
     const p = e.subject;
     if (e.type === 'perk') return ask('perk', `${p.name}, ${looks(p) || p.description || ''}`);
     const of = world()?.entities.find(x => x === p || x.npcTemplate === p), c = window.__spriteCatalog?.[of?.stockSprite ?? of?.animationId], text = looks(p);
-    const safe = isYoung(p) || !!of && isYoung(of);
-    if (safe && ADULT.test(text)) {
-      const why = refusal(of && isYoung(of) ? of : p, text);
+    const safe = isYoung(p) || !!of && isYoung(of), whole = full(of ?? p, text, safe ? '' : undefined, safe); // someone young: never with the names of what they wear
+    if (safe && ADULT.test(`${text}, ${whole}`)) {
+      const why = refusal(of && isYoung(of) ? of : p, `${text}, ${whole}`);
       if (e.force && !redoing) toast(`Not drawn: ${why}`); // asked for by hand
       throw new Error(why);
     }
     if (!p.gender || c?.quadruped || c?.body === 'animal') return ask('animal', `${p.name}, ${text}`, safe);
-    return ask('portrait', safe ? `${p.gender}, ${text}` : `${who(of ?? p)}, ${text}`, safe);
+    return ask('portrait', safe ? `${p.gender}, ${whole}` : `${who(of ?? p)}, ${whole}`, safe);
   }
   async function ask(kind, text, safe = false) {
     const res = await bridge('/art', { kind, safe, text });
@@ -76,7 +76,7 @@
     redoing = true;
     try {
       const x = await nextOld();
-      if (!x || !await online() || !turn({ now: true })) return;
+      if (!x || !await online() || (await (await bridge('/waiting')).json()).waiting || !turn({ now: true })) return;
       seen.add(x.id); // one try each time the game starts
       await store.storeMkdir('forge-art/before'); // the old one is kept, in case the player picked it
       await store.storeWrite(`forge-art/before/${x.type}-${String(x.id).replace(/[^\w-]/g, '_')}.webp`, await x.blob.arrayBuffer());
@@ -106,7 +106,8 @@
     + 'crystal-17 crystal-20 dirt-05 dirt-17 flagstone-08 flagstone-14 floorboards-01 floorboards-02 grass-02 grass-06 gravel-03 gravel-04 metal_deck-13 metal_deck-14 mud-08 mud-10 parquet-02 parquet-03 '
     + 'rock-01 rock-04 sand-01 sand-07 snow-07 snow-08 tech_panel-06 tech_panel-07 ceramic_tile-12 ceramic_tile-17 stone_tile-20 stone_tile-24 undergrowth-15 undergrowth-18 molten-02 water-04 water-06').split(' '));
   const painted = opt.floors === 'Painted';
-  window.__artUrl = url => {
+  window.__artUrl = (url, named) => {
+    if (named && /^blob:.*#/.test(url)) return url.split('#')[1]; // a drawn sprite: the same name every time, or the game bakes and keeps it again at every start
     const name = painted && /\/([a-z_]+-\d\d)-[\w-]+\.webp$/.exec(url)?.[1];
     return name && FLOORS.has(name) ? new URL(`forge-floors/${name}.webp`, document.baseURI).href : undefined;
   };
@@ -121,14 +122,15 @@
   const look = t => t.physicalDescription || t.description || '';
   const isItem = t => !('size' in t);
   const kindOf = t => isItem(t) ? 'item' : 'sprite';
-  const keyOf = t => [opt.props, t.name, look(t), isItem(t) ? 'item' : t.size].join('|');
+  const R = window.__rooms, OLD = t => [opt.props, t.name, look(t), isItem(t) ? 'item' : t.size].join('|'); // drawn before things were seen from the front
+  const keyOf = t => [opt.props, t.name, look(t), isItem(t) ? 'icon' : `${R.sizeOf(t)} front`].join('|');
   const looseKey = key => { const p = key.split('|'); return [p[0], p[1].toLowerCase(), p.at(-1)].join('|'); };
-  const ready = t => { const k = keyOf(t); return made[k] ?? packs[looseKey(k)]; };
+  const ready = t => { const k = keyOf(t); return made[k] ?? packs[looseKey(k)] ?? packs[looseKey(OLD(t))]; };
   // Until its own picture is there, a thing borrows one: an old oak table looks like any other table of that size.
   const borrowed = new Set(), mark = t => `${t.id}|${opt.props}`;
   const noun = name => name.toLowerCase().trim().split(/[\s-]+/).at(-1).replace(/s$/, '');
   const similar = t => Object.entries({ ...packs, ...made }).find(([k]) => { const p = k.split('|'); return p[0] === opt.props && p.at(-1) === keyOf(t).split('|').at(-1) && noun(p[1]) === noun(t.name); })?.[1];
-  const todoNow = all => all.filter(t => !ids[t.id]?.[opt.props] || borrowed.has(mark(t)));
+  const todoNow = all => all.filter(t => !ids[t.id]?.[opt.props] || borrowed.has(mark(t)) || !ready(t) || made[keyOf(t)] && made[keyOf(t)] !== ids[t.id][opt.props]); // the last: an older drawing, used until the new one is there
   function things() { // every kind of thing in this world, the nearest first
     const w = world(), seen = new Map();
     if (!w) return [];
@@ -162,13 +164,13 @@
   }
   async function draw(t, byHand, words = '') {
     if (busy) return byHand && toast('Still drawing the last one');
-    const key = keyOf(t), style = opt.props, [w, h] = t.size ?? [1, 1];
+    const key = keyOf(t), style = opt.props;
     busy = t.name;
     refresh();
     try {
       const res = await bridge('/prop', {
-        words, item: isItem(t), name: t.name, look: look(t) + (t.forSleep ? ', with a pillow and a blanket on it' : ''), style, big: w > 1, aspect: (w + .5) / (h + .5),
-        scale: w * h === 1 ? Math.min(1, .35 + .72 * (t.heightM ?? 1)) : 1, // a cooking pot is smaller than a barrel
+        words, name: t.name, look: look(t) + (t.forSleep ? ', with a pillow and a blanket on it' : ''), style,
+        ...isItem(t) ? { item: true } : { shape: R.kindOf(t), size: R.sizeOf(t), tall: t.heightM ?? 1 },
       });
       if (!res.ok) throw new Error((await res.json()).error);
       const f = `${crypto.randomUUID()}.png`;
@@ -190,7 +192,7 @@
     const todo = todoNow(things());
     for (const t of todo) {
       if (ready(t)) { use(t, ready(t)); continue; }
-      const like = held.has(t.id) && similar(t);
+      const like = !ids[t.id]?.[opt.props] && (made[OLD(t)] ?? (held.has(t.id) && similar(t))); // its picture from an older version, or one like it
       if (like) { use(t, like); borrowed.add(mark(t)); }
     }
     pill();
@@ -288,6 +290,8 @@
       pick(opt, 'props', 'Things', ['Anime', 'Painted', 'Pixel art', 'Original'], restyle),
       pick(opt, 'floors', 'Floors, walls', ['Painted', 'Original'], () => toast('Floors and walls change the next time you start the game')),
       check(opt, 'noGlow', 'No glowing edges around things', glow),
+      ...R.ui(),
+      el('h3', { textContent: 'Drawing' }),
       on ? check(opt, 'propsAuto', 'Keep drawing the rest as I play', refresh) : null,
       on ? pick(opt, 'speed', 'Speed', ['Easy on my PC', 'As fast as possible']) : null,
       on ? el('p', { className: 'mm-dim', textContent: 'Easy: three things right away in a new area, then one every 40 seconds. Things without any picture yet never wait.' }) : null,

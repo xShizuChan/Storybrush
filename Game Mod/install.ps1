@@ -15,7 +15,7 @@ function Save-Text($file, $text) {  # complete or not at all, so a crash or a fu
   [IO.File]::Replace("$file.new", $file, [NullString]::Value)
 }
 $call = 'globalThis.__sceneLog?.($2,$4),'
-$files = 'scene-images.js', 'menu.js', 'moves.js', 'sprites.js', 'extras.js', 'looks.js', 'art.js', 'map.js', 'comfort.js', 'helper.js'
+$files = 'scene-images.js', 'menu.js', 'rooms.js', 'moves.js', 'sprites.js', 'extras.js', 'looks.js', 'art.js', 'map.js', 'comfort.js', 'helper.js', 'first-person.js'
 $tag = ($files | ForEach-Object { "<script defer src=`"./$_`"></script>" }) -join ''
 
 # Both edits are undone by removing exactly what was added, so other mods' edits survive.
@@ -28,7 +28,7 @@ $js = [regex]::Replace($js, '\$\{globalThis\.__propKey\?\.\([\w$]+,[\w$]+\)\?\?"
 $js = [regex]::Replace($js, 'globalThis\.__artRead=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__art(Face|Perk)=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__artChanged=[\w$]+;', '')
-$js = [regex]::Replace($js, 'globalThis\.__artUrl\?\.\([\w$]+\)\?\?', '')
+$js = [regex]::Replace($js, 'globalThis\.__artUrl\?\.\([\w$]+(,1)?\)\?\?', '')
 $js = [regex]::Replace($js, '\(globalThis\.__noOutline\?0:([\w$]+\(\)\.objectOutlineWidth)\)', '$1')
 $js = [regex]::Replace($js, 'globalThis\.__mapView=\[[\w$,]+\];', '')
 $js = [regex]::Replace($js, 'globalThis\.__mapFill\?\.\([\w$.]+\)\?\?', '')
@@ -54,7 +54,7 @@ if (-not $Uninstall) {
     @('(`\$\{[\w$]+\([\w$]+,([\w$]+)\)\}/\$\{[\w$]+\(\2,([\w$]+)\)\}\$\{[\w$]+\})(\.webp`)', '$1$${globalThis.__propKey?.($2,$3)??""}$4', 1),
     @('(finally\{[\w$]+--,[\w$]+\(\),[\w$]+\(\)\}\})(function ([\w$]+)\(([\w$]+)\)\{for\(const ([\w$]+) of [\w$]+\)\5\(\4\)\})', '$1globalThis.__artChanged=$3;$2', 1),
     @('(\.src=)(([\w$]+);try\{await [\w$]+\.decode\(\)\})', '$1globalThis.__artUrl?.($3)??$2', 1),
-    @('(/\$\{[\w$]+\}/\$\{[\w$]+\}\.\$\{[\w$]+\()(([\w$]+)\)\.toString\(36\)\}\.webp`)', '$1globalThis.__artUrl?.($3)??$2', 1),
+    @('(/\$\{[\w$]+\}/\$\{[\w$]+\}\.\$\{[\w$]+\()(([\w$]+)\)\.toString\(36\)\}\.webp`)', '$1globalThis.__artUrl?.($3,1)??$2', 1),
     # The game's own pictures: leave this one to the mod, or let the mod draw it. Then the game's options.
     @('(const [\w$]+=[\w$]+\?void 0:)(([\w$]+)\.subject\.imageOnRequest)(\?"held")', '$1($2||await globalThis.__artHold?.($3))$4', 1),
     @('([\w$]+=)(await [\w$]+\.generate\([\w$]+,([\w$]+)\.type,\3\.aspect,)', '$1await globalThis.__artMake?.($3)??$2', 1),
@@ -92,11 +92,11 @@ if (-not $Uninstall) {
   $js = $catalog.Replace($js, '$1globalThis.__spriteCatalog=$2')
   $html = $html.Replace('<script type="module"', "$tag`n    <script type=`"module`"")
   $files | ForEach-Object { Copy-Item "$PSScriptRoot\$_" "$dist\$_" -Force }
+  if (Test-Path "$dist\forge-floors") { Remove-Item "$dist\forge-floors" -Recurse }  # only this mod's pictures are in there; older versions had others
   [void](New-Item -ItemType Directory -Force "$dist\forge-floors")
   Copy-Item "$PSScriptRoot\floors\*.webp" "$dist\forge-floors" -Force
 } else { $files | Where-Object { Test-Path "$dist\$_" } | ForEach-Object { Remove-Item "$dist\$_" }
-  Get-ChildItem "$PSScriptRoot\floors\*.webp" | ForEach-Object { "$dist\forge-floors\$($_.Name)" } | Where-Object { Test-Path $_ } | ForEach-Object { Remove-Item $_ }
-  if ((Test-Path "$dist\forge-floors") -and -not (Get-ChildItem "$dist\forge-floors")) { Remove-Item "$dist\forge-floors" }
+  if (Test-Path "$dist\forge-floors") { Remove-Item "$dist\forge-floors" -Recurse }
 }
 Save-Text $bundle $js
 Save-Text "$dist\index.html" $html

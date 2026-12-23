@@ -129,6 +129,77 @@
   const AGES = { Senior: 'elderly wrinkled', MiddleAged: 'middle-aged mature' };
   const grown = e => `${AGES[ages(e).at(-1)] ?? 'adult'} ${{ female: 'woman', male: 'man' }[clean(e.gender).toLowerCase()] ?? 'person'}`;
 
+  // ---- The same person in every picture ----
+  // "Young woman, loose braid, wool scarf" leaves the colors open, so every picture would pick new ones. What's missing is filled in
+  // here, and always the same for the same person: the clothes and main color of their walking sprite, and the rest from their name.
+  const kin = e => clean(e.npcTemplate?.name ?? e.name).replace(/\s*\d+$/, ''); // "Forest brigand 3" is one of the forest brigands, who all look the same
+  const spriteOf = e => window.__spriteCatalog?.[e.stockSprite ?? e.animationId]; // the game's own one, also when the mod drew another
+  const animal = e => { const c = spriteOf(e); return !!c && (c.quadruped || c.body === 'animal'); };
+  const HUES = 'black|white|gr[ae]y|silver|gold(?:en)?|red|crimson|scarlet|burgundy|maroon|orange|rust|brown|tan|beige|cream|ivory|sand-colou?red|yellow|amber|olive|khaki|green|emerald|teal|turquoise|cyan|blue|navy|indigo|azure|plum|mustard|purple|violet|lavender|pink|copper|bronze';
+  const COLORED = new RegExp(`\\b(?:${HUES}|auburn|blond\\w*|ginger|chestnut|raven|fair|dark|light|pale|bright|colou?r\\w*|striped|plaid|checkered|patterned|leather|furs?|steel|iron|plate|chain\\w*|metal|straw|sheepskin|denim|glowing|pepper)\\b`, 'i');
+  const ARMOR = 'suits? of armou?r|armou?r|(?:chain|plate)?mail', MAIN = 'robes?|tunic|dress(?: uniform| shirt| coat)?|gown|jacket|coat|shirt|blouse|vest|waistcoat|doublet|jerkin|uniform|suit(?! of)|tuxedo|kimono|hoodie|sweater|overalls|coveralls|cassock|toga|sari|kaftan|tabard|leathers|scrubs|attire|outfit|clothes|clothing';
+  const REST = 'scarf|shawl|hood|cap|(?<!hard |top )hat|kerchief|headscarf|bandana|apron|sash|cloak|cape|mantle|poncho|skirt|trousers|pants|breeches|leggings|ribbon|head ?wrap|turban';
+  const HAIR = 'hair|braids?|ponytail|pigtails|bun|curls|locks|mane|topknot|dreadlocks|beard|mustache|stubble';
+  const NOT_HUMAN = /\b(anthropomorph\w*|robot\w*|android|golem|skelet\w+|undead|zombie|ghost\w*|spirit|wraith|spect(?:ral|er|re)|ghoul|monster|slime|elemental|alien|mimic|kobold|goblin|orc|ogre|troll|imp|werewol\w+|gargoyle|lizard\w*|reptil\w*|scal(?:es|y)|furred|furry|feathered body|snout|muzzle|insect\w*|demon)\b/i;
+  const draw = (list, key) => { let h = 2166136261; for (const c of key) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0; return list[((h ^ h >>> 13) >>> 0) % list.length]; };
+  // The hair of the game's own walking sprites, so a portrait has the same. Not in here: short dark brown hair, or hidden under a hood or helmet.
+  const CUTS = new Map(Object.entries({
+    'short messy dark brown hair': 'adventurer-man aviator-man bard-man casual-man child-boy cleric-man kimono-man mechanic-man miner-man nurse-man prisoner-man scientist-man student-man wizard-student-man mage-man blacksmith-woman',
+    'short messy brown hair': 'medieval-boy professor-man beggar-man beggar-woman', 'short curly brown hair': 'halfling-man halfling-woman', 'wild dark brown hair': 'barbarian-man caveperson-man caveperson-woman',
+    'short brown hair': 'chef-woman hacker-woman soldier-woman fisher-man hunter-man security-guard-woman servant-woman professor-woman', 'shoulder-length brown hair': 'archer-woman detective-woman mechanic-woman',
+    'long brown hair': 'bard-woman cleric-woman student-woman fairy-woman', 'brown braids': 'medieval-girl', 'light brown braids': 'viking-woman', 'dark brown braids': 'cowboy-woman gladiator-woman worker-woman', 'dark brown pigtails': 'child-girl',
+    'long dark brown hair': 'druid-woman farmer-woman fisher-woman innkeeper-woman royalty-woman scientist-woman south-asian-woman prisoner-woman', 'long wavy dark brown hair': 'formal-woman superhero-woman noble-woman',
+    'dark brown hair in a bun': 'doctor-woman nurse-woman roman-citizen-woman scholar-woman starship-crew-woman', 'tied-back brown hair': 'janitor-woman merchant-woman', 'short dark brown bob hair': 'roaring-twenties-woman',
+    'short black hair': 'android-man janitor-man office-man officer-woman scholar-man servant-man south-asian-man superhero-man merfolk-man ninja-man', 'swept-back black hair': 'vampire-man', 'messy black hair': 'aviator-woman miner-woman sailor-woman',
+    'long black hair': 'cyborg-woman healer-woman merfolk-woman pirate-woman', 'long wavy black hair': 'casual-woman mage-woman', 'straight black hair with bangs': 'egyptian-woman', 'black braids': 'hunter-woman',
+    'black hair in a bun': 'ancient-chinese-woman athlete-woman butcher-woman kimono-woman waiter-woman', 'black hair in a topknot': 'ancient-chinese-man samurai-man samurai-woman ninja-woman',
+    'short blonde hair': 'angel-man fairy-man', 'long blonde hair': 'angel-woman elf-man elf-woman greek-citizen-woman', 'shoulder-length blonde hair': 'knight-woman', 'ginger braids': 'barbarian-woman dwarf-woman', 'shoulder-length ginger hair': 'paladin-woman adventurer-woman',
+    'long auburn hair': 'wizard-student-woman', 'long dark red hair': 'vampire-woman steampunk-woman', 'spiky red hair': 'raider-woman', 'pink mohawk hair': 'punk-man punk-woman', 'short silver hair': 'android-woman', 'long white hair': 'dark-elf-man dark-elf-woman',
+    'gray hair in a bun': 'old-woman', 'white hair': 'gnome-woman', 'white hair, white beard': 'gnome-man', 'gray hair, long gray beard': 'old-man', 'shaved head': 'monk-man monk-woman',
+    'short messy dark brown hair, full dark brown beard': 'blacksmith-man', 'short dark brown hair, short dark brown beard': 'butcher-man druid-man royalty-man', 'short brown hair, short brown beard': 'greek-citizen-man healer-man innkeeper-man merchant-man peasant-man sailor-man pirate-man',
+    'black hair, black beard': 'arabian-man', 'long brown beard': 'dwarf-man', 'long ginger beard': 'viking-man' }).flatMap(([cut, ids]) => ids.split(' ').map(id => [id, cut])));
+  const SKIN = [[/^(doctor-man|chef-man|south-asian)/, 'dark skin'], [/^(aztec|egyptian|arabian|nomad|mage-man|gladiator|athlete-man|greek-citizen-man)/, 'tan skin']];
+  function colorName(hex) { // "#6b5a40" -> "brown"
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255), max = Math.max(r, g, b), min = Math.min(r, g, b), l = (max + min) / 2, d = max - min;
+    const s = d && d / (1 - Math.abs(2 * l - 1)), h = d && ((max === r ? (g - b) / d + 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60) % 360, tone = l < .28 ? 'dark ' : l > .75 ? 'light ' : '';
+    if (l < .1) return 'black';
+    if (s < .12) return l > .85 ? 'white' : `${tone}gray`;
+    return tone + (h < 12 || h >= 340 ? 'red' : h < 45 ? (s > .6 ? (l > .48 ? 'orange' : 'rust red') : l > .6 ? 'tan' : 'brown') : h < 68 ? (l < .45 ? 'olive green' : 'yellow') : h < 165 ? 'green' : h < 195 ? 'teal' : h < 255 ? 'blue' : h < 290 ? 'purple' : l < .45 ? 'plum' : 'pink');
+  }
+  // Puts a color before each of these words that has none: "surveyor's jacket" -> "surveyor's brown jacket".
+  const paint = (text, words, color) => text.replace(new RegExp(`((?:[\\w'’-]+ ){0,3})\\b(?<!-)(${words})\\b`, 'gi'), (m, before, noun) => COLORED.test(before) ? m : `${before}${color(noun.toLowerCase())} ${noun}`);
+  // Everything a picture needs to know about how someone looks. text and clothes: another look, or other clothes, than they have now.
+  function full(e, text = look(e), clothes = worn(e), safe = false) { // safe: a picture that has to stay modest, whatever this person's own age says
+    safe ||= isYoung(e);
+    if (animal(e)) return text;
+    const name = kin(e), sprite = spriteOf(e), says = `${sprite?.archetype ?? ''} ${sprite?.description ?? ''}`, tint = 'stockSprite' in e ? e.stockColor : e.spriteColor;
+    let outfit = says.match(/ (?:in|wearing) (?:an? )?(.+)$/)?.[1].replace(/,? (?:holding|carrying|playing|riding|longbow|dagger|barefoot|unarmed|with (?:a |an )?(?:rifle|katana|sword|mop))\b.*$/, '') ?? '';
+    const hue = new RegExp(`\\b(?:(?:dark|light|pale) )?(?:${HUES})\\b`, 'i'), main = /^#[\da-f]{6}$/i.test(tint ?? '') ? colorName(tint) : outfit.match(hue)?.[0] ?? draw(/leather|hide|fur\b/i.test(outfit) ? ['brown'] : ['brown', 'dark green', 'navy blue', 'burgundy', 'gray', 'dark blue', 'olive green', 'tan'], name);
+    // Someone young only ever gets plain clothes here, and nobody a school uniform: the checks for minors read those words.
+    if (!outfit || safe || ADULT.test(outfit) || kids(outfit) || /^mid-|school/i.test(outfit) || /\b(bare|loincloth|fur (?:top|skirt)|evening|bodysuit|bun)\b/i.test(outfit)) outfit = `simple ${main} clothes`;
+    else if (tint) outfit = hue.test(outfit) ? outfit.replace(hue, main) : `${main} ${outfit}`;
+    const dye = t => paint(paint(t, MAIN, () => main), REST, noun => outfit.match(new RegExp(`\\b(${HUES})(?: [a-z]+)? ${noun}\\b`, 'i'))?.[1] ?? draw(['dark red', 'cream', 'dark green', 'navy blue', 'gray', 'mustard yellow', 'brown', 'white'], name + noun));
+    const all = `${text}, ${clothes}`, extra = [];
+    if (clean(e.gender) && !NOT_HUMAN.test(`${text} ${says}`)) {
+      const old = ages(e).includes('Senior') || /(?<!middle-)\b(elderly|old(?:er)?|aged|ancient|grandm\w+|grandf\w+)\b/i.test(text.split(',')[0]), id = e.stockSprite ?? e.animationId, cut = CUTS.get(id) ?? (sprite && 'short dark brown hair'), darkOnly = /\b(dark|brown|black|ebony|olive) skin|asian|african|chinese|japanese|arabian|egyptian|indian|kimono/i.test(`${text} ${says}`);
+      const had = text.match(new RegExp(`\\b(${HUES}|auburn|blonde?|ginger|chestnut|raven|fair|dark)[ -](?:[\\w'’-]+ ){0,2}(?:haired|${HAIR})\\b`, 'i'))?.[1], bald = /\b(bald\w*|hairless|shaved head|shaven)\b/i.test(text);
+      const shade = cut?.match(new RegExp(`\\b(?:(?:dark|light) )?(?:${HUES}|auburn|blonde|ginger)\\b`, 'i'))?.[0], hair = had ?? (old ? null : shade) ?? draw(old ? ['gray', 'white', 'silver gray'] : darkOnly ? ['black', 'dark brown'] : ['black', 'dark brown', 'brown', 'chestnut brown', 'light brown', 'blonde', 'auburn', 'dark brown', 'brown'], `${name}hair`);
+      if (!had) text = paint(text, HAIR, () => hair);
+      if (!bald && !new RegExp(`\\b(?:${HAIR.replace('|beard|mustache|stubble', '')})\\b`, 'i').test(text) && !(had && /haired\b/i.test(text))) extra.push(cut && !old && !/beard/.test(cut.split(',')[0]) ? cut.split(',')[0].replace(shade, hair) : `${/haired\b|curly/i.test(text) ? '' : `${draw({ female: ['long', 'shoulder-length', 'long wavy', 'short', 'long straight', 'tied-back'], male: ['short', 'short messy', 'swept-back', 'short curly'] }[clean(e.gender).toLowerCase()] ?? ['short'], `${name}cut`)} `}${hair} hair`);
+      const beard = !old && !safe && !/\b(young|beard\w*|mustache|stubble\w*|shaven|goatee)\b/i.test(text) && cut?.match(/[^,]*\bbeard/)?.[0].trim(), skin = SKIN.find(([r]) => r.test(id))?.[1];
+      if (beard && !extra.includes(beard)) extra.push(beard);
+      if (skin && !/\b(skin\w*|pale|tan\w*|complexion|ruddy|freckle\w*|weathered)\b/i.test(text)) extra.push(skin);
+      if (!/\beye[ds]?\b/i.test(text)) extra.push(`${draw(darkOnly ? ['brown', 'dark brown'] : ['brown', 'green', 'blue', 'gray', 'hazel', 'dark brown'], `${name}eyes`)} eyes`);
+      if (!new RegExp(`\\b(?:${MAIN}|${ARMOR})s?\\b`, 'i').test(all)) clothes = clothes ? `${clothes}, ${outfit}` : outfit;
+    }
+    return [dye(text), ...extra].filter(Boolean).join(', ') + (clothes ? `, ${/\bwearing\b/i.test(text) ? 'with' : 'wearing'} ${dye(clothes)}` : '');
+  }
+  const crowd = list => { // "1girl, 2boys": what picture models count people with
+    const n = { girl: 0, boy: 0, other: 0 };
+    for (const e of list) n[{ female: 'girl', male: 'boy' }[clean(e.gender).toLowerCase()] ?? 'other']++;
+    return Object.entries(n).filter(([, k]) => k).map(([g, k]) => `${k}${g}${k > 1 ? 's' : ''}`).join(', ') + (list.length === 1 ? ', solo' : '');
+  };
+
   function people(w, lines) {
     const text = lines.map(l => l.text).join(' ');
     const named = new Set(lines.flatMap(l => [l.params?.name, l.params?.target]).filter(Boolean));
@@ -159,11 +230,11 @@
     }
     const hour = Math.floor(w.gameTimeSecs / 3600) % 24;
     const time = hour < 5 || hour >= 21 ? 'at night' : hour < 8 ? 'in the early morning' : hour >= 18 ? 'in the evening' : 'in daylight';
-    const person = e => `${e.name} is ${!isYoung(e) ? `${grown(e)}, ` : e.gender ? `a ${clean(e.gender).toLowerCase()}, ` : ''}${look(e) || 'an adventurer'}${worn(e) ? `, with ${worn(e)}` : ''}.`;
+    const person = e => `${e.name} is ${!isYoung(e) ? `${grown(e)}, ` : e.gender ? `a ${clean(e.gender).toLowerCase()}, ` : ''}${full(e, undefined, undefined, safe) || 'an adventurer'}.`;
     const said = lines.filter(l => l.type === 'dialogue').map(l => l.params?.name);
     const prompt = [
       safe ? 'Safe, wholesome, everyone fully clothed.' : '', // also here in case an older bridge is running
-      `${cast.length === 1 ? 'One person' : cast.length + ' people together'}${r ? ` in ${r.name}` : ''} ${time}${w.weather?.kind && w.weather.kind !== 'clear' ? `, ${w.weather.kind.replace(/_/g, ' ')}` : ''}.`,
+      `${crowd(cast)}. ${cast.length === 1 ? 'One person' : cast.length + ' people together'}${r ? ` in ${r.name}` : ''} ${time}${w.weather?.kind && w.weather.kind !== 'clear' ? `, ${w.weather.kind.replace(/_/g, ' ')}` : ''}.`,
       r?.description && !(safe && ADULT.test(r.description)) ? first(r.description) : '',
       ...cast.map(person),
       ...(safe ? [] : acts).map(a => a.replace(/\bYou\b/g, w.player.name).replace(/\byour\b/gi, `${w.player.name}'s`)),
@@ -174,7 +245,27 @@
 
   const OFFLINE = 'Pictures are off. Start the game with Play Anywhere RPG.bat';
   const clock = t => `${String(Math.floor(t / 3600) % 24).padStart(2, '0')}:${String(Math.floor(t / 60) % 60).padStart(2, '0')}`;
-  const when = w => ({ world: w.scenarioName, player: w.player.name, day: Math.floor(w.gameTimeSecs / 86400) + 1, time: clock(w.gameTimeSecs), place: place(w)?.name });
+  const when = w => ({ world: w.scenarioName, player: w.player.name, day: Math.floor(w.gameTimeSecs / 86400) + 1, time: clock(w.gameTimeSecs), place: place(w)?.name, game: w.rngSeed });
+
+  // The newest scene picture of this playthrough that passes the test, as a web address. null when there is none, or no helper.
+  // Pictures from before the playthrough was noted down (game) only have to match the world and the name.
+  async function picture(w, test = () => true) {
+    try {
+      const sc = (await (await bridge('/scenes?all=1')).json()).findLast(s => s.status === 'done' && s.world === w.scenarioName && s.player === w.player.name && (!s.game || s.game === String(w.rngSeed)) && test(s));
+      return sc ? URL.createObjectURL(await (await bridge('/view?filename=' + encodeURIComponent(sc.file))).blob()) : null;
+    } catch { return null; }
+  }
+  // A page for the storybook that isn't a conversation: a finished quest, or the end. The picture queue may be full, so it's offered again.
+  async function page(w, what, tries = 6) {
+    const body = { ...what, ...when(w), shape: window.__sceneShape?.(), keep: window.__saveScenes?.() };
+    for (; tries; tries--) {
+      const res = await bridge('/scene', body).catch(() => null);
+      if (!res || res.ok) return !!res;
+      if (res.status !== 429) return false;
+      await new Promise(ok => setTimeout(ok, 30000));
+    }
+    return false;
+  }
 
   async function send(auto) {
     const w = world, lines = beat;
@@ -260,5 +351,5 @@
     } catch (e) { console.warn('[scene-images]', e); } // a mod bug must never stop the game
   };
   window.addEventListener('keydown', e => { if (e.key === 'F8' && !e.repeat) { e.preventDefault(); send(false); } });
-  window.__sceneImages = { describe, isYoung, young, refusal, ages, look, worn, who: grown, place, clock, near, toast, ADULT, kids, unfit, OFFLINE, down, put, slot, guard, bridge, turn, making, online, on: f => listeners.push(f), get world() { return world; } };
+  window.__sceneImages = { describe, full, crowd, kin, animal, picture, page, isYoung, young, refusal, ages, look, worn, who: grown, place, clock, near, toast, ADULT, kids, unfit, OFFLINE, down, put, slot, guard, bridge, turn, making, online, on: f => listeners.push(f), get world() { return world; } };
 })();

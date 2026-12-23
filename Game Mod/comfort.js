@@ -1,7 +1,7 @@
 // Comfort: the welcome screen, a setup check, panels you can move, a search box in the bag, and calendar reminders.
 (() => {
   const S = window.__sceneImages, { el, check, pick, options, refresh, tab, toggle } = window.__modMenu;
-  const opt = options({ hidden: {}, f7: true, guide: {}, welcomed: false, bagSearch: true, remind: '1 hour', panels: {}, editBtn: false, artNote: true });
+  const opt = options({ hidden: {}, f7: true, guide: {}, welcomed: false, bagSearch: true, remind: '1 hour', panels: {}, editBtn: false, artNote: true, tidyHud: true });
   const quiet = node => { for (const t of ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'wheel']) node.addEventListener(t, e => e.stopPropagation()); return node; }; // the game must not react
 
   // ---- Welcome ----
@@ -59,21 +59,31 @@
     if (!choices) return [el('button', { textContent: 'Choose a checkpoint or LoRA', onclick: loadChoices })];
     if (choices.error) return [el('p', { textContent: choices.error }), el('button', { textContent: 'Try again', onclick: loadChoices })];
     const list = (key, label, files, none) => { const s = el('select', { onchange: () => choose({ [key]: s.value }) }, el('option', { value: '', textContent: none }), ...files.map(f => el('option', { value: f, textContent: f.replace(/\.safetensors$/, '') }))); s.value = choices[key]; return el('label', { className: 'mm-pick' }, label, s); };
-    const mix = (choices.sprite_lora || '').split('|').filter(Boolean).map(p => p.split(':')), saveMix = () => choose({ sprite_lora: mix.map(m => m.join(':')).join('|') }); // [[name, strength]]
+    const mixer = (key, none, first) => { // several LoRAs at once, each with its own strength
+      const mix = (choices[key] || '').split('|').filter(Boolean).map(p => p.split(':')), saveMix = () => choose({ [key]: mix.map(m => m.join(':')).join('|') }); // [[name, strength]]
+      return [
+        ...mix.map((m, i) => el('div', { className: 'fc-lora' },
+          el('select', { ariaLabel: 'LoRA', onchange: e => { m[0] = e.target.value; saveMix(); } }, ...choices.loras.filter(f => f === m[0] || !mix.some(x => x[0] === f)).map(f => el('option', { value: f, textContent: f, selected: f === m[0] }))),
+          el('input', { type: 'number', min: .1, max: 2, step: .1, value: m[1], title: 'How strong: 1 is full, 0.5 is half', ariaLabel: 'Strength', onchange: e => { m[1] = Math.max(.1, Math.min(2, Number(e.target.value) || 1)); saveMix(); } }),
+          el('button', { className: 'small', textContent: 'Remove', onclick: () => { mix.splice(i, 1); saveMix(); } }))),
+        mix.length ? null : el('p', { className: 'mm-dim', textContent: none }),
+        mix.length < 4 && choices.loras.length > mix.length ? el('select', { ariaLabel: 'Add a LoRA', onchange: e => { mix.push([e.target.value, mix.length ? .6 : first]); saveMix(); } },
+          el('option', { value: '', textContent: mix.length ? '+ Mix in another LoRA' : '+ Pick a LoRA' }), ...choices.loras.filter(f => !mix.some(x => x[0] === f)).map(f => el('option', { value: f, textContent: f }))) : null];
+    };
+    const words = key => el('label', { className: 'mm-pick' }, 'Their words', el('input', { value: choices[key], maxLength: 200, onchange: e => choose({ [key]: e.target.value }) }));
     return [
       list('model', 'Checkpoint', choices.models, 'Pick one for me'),
       el('p', { className: 'mm-dim', textContent: 'Anima checkpoints work best. Illustrious and similar ones work too, but things come out less neat.' }),
       el('h3', { textContent: 'Sprite LoRAs' }),
-      ...mix.map((m, i) => el('div', { className: 'fc-lora' },
-        el('select', { ariaLabel: 'LoRA', onchange: e => { m[0] = e.target.value; saveMix(); } }, ...choices.loras.filter(f => f === m[0] || !mix.some(x => x[0] === f)).map(f => el('option', { value: f, textContent: f, selected: f === m[0] }))),
-        el('input', { type: 'number', min: .1, max: 2, step: .1, value: m[1], title: 'How strong: 1 is full, 0.5 is half', ariaLabel: 'Strength', onchange: e => { m[1] = Math.max(.1, Math.min(2, Number(e.target.value) || 1)); saveMix(); } }),
-        el('button', { className: 'small', textContent: 'Remove', onclick: () => { mix.splice(i, 1); saveMix(); } }))),
-      mix.length ? null : el('p', { className: 'mm-dim', textContent: 'None picked: no new walking sprites are drawn.' }),
-      mix.length < 4 && choices.loras.length > mix.length ? el('select', { ariaLabel: 'Add a LoRA', onchange: e => { mix.push([e.target.value, mix.length ? .6 : 1]); saveMix(); } },
-        el('option', { value: '', textContent: mix.length ? '+ Mix in another LoRA' : '+ Pick a LoRA' }), ...choices.loras.filter(f => !mix.some(x => x[0] === f)).map(f => el('option', { value: f, textContent: f }))) : null,
+      ...mixer('sprite_lora', 'None picked: no new walking sprites are drawn.', 1),
+      words('sprite_words'),
       el('label', { className: 'mm-check' }, el('input', { type: 'checkbox', checked: choices.sprite_hd, onchange: e => choose({ sprite_hd: e.target.checked }) }), 'HD sprites: drawn at double size, so they come out sharp (2 to 3 times slower, Forge only)'),
-      el('label', { className: 'mm-pick' }, 'Their words', el('input', { value: choices.sprite_words, maxLength: 200, onchange: e => choose({ sprite_words: e.target.value }) })),
+      el('label', { className: 'mm-check' }, el('input', { type: 'checkbox', checked: choices.wait, onchange: e => choose({ wait: e.target.checked }) }), 'Wait while I use Forge or ComfyUI for something else'),
       el('p', { className: 'mm-dim', textContent: "For new walking sprites. One LoRA has to draw a character from the front, sides and back, and all of them have to be made for your checkpoint's type. Mix in up to 3 more for style; start those at 0.6 or lower. Their words are on the pages you got them from." }),
+      el('h3', { textContent: 'LoRAs for things and places' }),
+      ...mixer('art_lora', 'None picked: furniture, items, perk icons and places are drawn in your checkpoint\'s own style.', .8),
+      choices.art_lora ? words('art_words') : null,
+      el('p', { className: 'mm-dim', textContent: 'Any style LoRA for your checkpoint works. New pictures use it. For the ones you already have: Art > Draw again.' }),
     ].filter(Boolean);
   }
 
@@ -177,7 +187,7 @@
     const w = S.world;
     if (!w?.player || !nextStep() || !document.querySelector('.game-root')) return;
     if (from?.w !== w) from = { w, p: [...w.player.pos] };
-    if (Math.hypot(w.player.pos[0] - from.p[0], w.player.pos[1] - from.p[1]) > 3) did('moved');
+    if (Math.hypot(w.player.pos[0] - from.p[0], w.player.pos[1] - from.p[1]) > 1) did('moved');
     if (w.paused) did('paused');
     if (w.typedActions?.length) did('typed');
     if (document.querySelector('.map-modal')) did('map');
@@ -203,6 +213,8 @@
   showChip();
   document.body.append(chip);
   document.body.classList.toggle('fc-editbtn', opt.editBtn);
+  const tidyHud = () => document.body.classList.toggle('fc-tidy', opt.tidyHud);
+  tidyHud();
 
   // ---- Pictures off? Say so once, or it just looks like the mod does nothing ----
   let artTold = false;
@@ -212,9 +224,9 @@
     if (!await S.online()) S.toast('Pictures are off: the art helper is not running. Start the game with the mod\'s launcher to get them. F7 > Setup checks it.');
   }, 5000);
 
-  // ---- The load screen: who, how far and where, for every save ----
+  // ---- The load screen: a picture, who, how far and where, for every save ----
   const text = async path => new TextDecoder().decode(await window.vivarium.storeRead(path));
-  let saves = null; // name + time on the row -> the line to add
+  let saves = null; // [{ name, when, savedAt, seed, line, pic }], name and when as the game writes them on its rows
   async function saveLines() {
     const out = [];
     for (const world of await window.vivarium.storeList('saves')) for (const f of await window.vivarium.storeList(`saves/${world}`)) {
@@ -222,10 +234,22 @@
       try {
         const m = JSON.parse(await text(`saves/${world}/${f}`)), s = JSON.parse(await text(`saves/${world}/${f.replace('.meta.json', '.json')}`)), p = s.entities.find(e => e.type === 'player');
         const w = { ...s, player: p }, q = window.__map.quest(w);
-        out.push([m.name, new Date(m.savedAt).toLocaleString(), [p.name, `level ${s.progress?.level ?? 1}`, window.__map.where(w), q && `★ ${q.text}`].filter(Boolean).join(' · ')]);
+        out.push({ name: m.name, when: new Date(m.savedAt).toLocaleString(document.documentElement.lang || undefined), savedAt: m.savedAt, seed: s.rngSeed, dead: !!p.dead, line: [p.name, `level ${s.progress?.level ?? 1}`, window.__map.where(w), q && `★ ${q.text}`].filter(Boolean).join(' · '), pic: () => savePic(w, m.savedAt) });
       } catch (e) { console.warn('[comfort] save', f, e); }
     }
     return out;
+  }
+  window.__saves = saveLines;
+  const stampOf = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }; // scene pictures are named after the time they were drawn
+  async function savePic(w, savedAt) { // the last scene before that save, or a painting of that day, or your face, or anything from this story
+    const url = await S.picture(w, s => s.kind !== 'end' && s.id.slice(0, 15) <= stampOf(savedAt));
+    if (url) return url;
+    const key = `forge-mem|${w.scenarioName}|${w.player.id}|${w.player.name}`, day = Math.floor(w.gameTimeSecs / 86400) + 1, album = JSON.parse(localStorage.getItem(`${key}|${w.rngSeed}`) ?? localStorage.getItem(key) ?? '{}').album ?? [];
+    for (const a of album.filter(a => a.day <= day).slice(-3).reverse()) {
+      const data = await window.vivarium.storeRead(`forge-art/${a.file}.webp`).catch(() => null);
+      if (data) return URL.createObjectURL(new Blob([data], { type: 'image/webp' }));
+    }
+    return await window.__map.faceOf(w.player) ?? S.picture(w, s => s.kind !== 'end');
   }
   setInterval(async () => {
     const rows = [...document.querySelectorAll('.editor-screen .list-row')].filter(r => r.querySelector('button.primary')?.textContent.trim() === 'Load');
@@ -234,12 +258,14 @@
     const list = await saves;
     for (const r of rows) {
       if (r.querySelector('.fc-save')) continue;
-      const hit = list.find(([name, when]) => r.firstElementChild.textContent.startsWith(name) && r.textContent.includes(when));
-      if (hit) r.firstElementChild.append(el('div', { className: 'muted fc-save', textContent: hit[2] }));
+      const hit = list.find(s => r.firstElementChild.textContent.startsWith(s.name) && r.textContent.includes(s.when));
+      if (!hit) continue;
+      r.firstElementChild.append(el('div', { className: 'muted fc-save', textContent: hit.line }));
+      hit.pic().then(url => { if (url && r.isConnected) r.firstElementChild.append(el('img', { className: 'fc-shot', src: url, alt: '' })); }, () => {});
     }
   }, 700);
 
-  const KEYS = [['W A S D', 'Walk'], ['Enter', 'Type what you want to do'], ['Space', 'Pause'], ['M', 'Map'], ['J', 'Journal and quests'], ['I', 'Bag'], ['P', 'Character'], ['C', 'Sneak'], ['F', 'Get in or out of a vehicle'], ['R', 'What can I do here? Hold it for a wheel'], ['F2', 'Take a photo of the game'],
+  const KEYS = [['W A S D', 'Walk'], ['Enter', 'Type what you want to do'], ['Space', 'Pause'], ['M', 'Map'], ['J', 'Journal and quests'], ['I', 'Bag'], ['P', 'Character'], ['C', 'Sneak'], ['F', 'Get in or out of a vehicle'], ['R', 'What can I do here? Hold it for a wheel'], ['V', 'First person: see through your own eyes'], ['F2', 'Take a photo of the game'],
     ['U', "Hide the game's panels"], ['F5 / F9', 'Quick save and load'], ['Esc', 'Menu'], ['F6', 'Move or hide parts of the screen'], ['F7', 'This menu'], ['F8', 'Draw this scene'], ['F10', 'Hide everything']];
   tab('Guide', () => {
     showChip();
@@ -323,6 +349,7 @@
     ] : []),
     el('h3', { textContent: 'Panels' }),
     el('button', { textContent: 'Move, resize and hide panels (F6)', onclick: () => { toggle(); edit(); } }),
+    check(opt, 'tidyHud', 'Tidy panels: buttons you rarely need show up when you point at their panel', tidyHud),
     check(opt, 'f7', 'Show the "F7 Mods" button', showChip),
     check(opt, 'editBtn', 'Show the game\'s "Edit mode" button (the T key always works)', () => document.body.classList.toggle('fc-editbtn', opt.editBtn)),
     check(opt, 'artNote', 'Tell me when pictures are off'),
@@ -357,9 +384,20 @@ body.fc-arranging #fx-thumb[hidden],body.fc-arranging #fa-pill[hidden]{display:n
 body:has(.screen-overlay,.editor-screen,.newgame-overview) #fc-f7,body:not(:has(.game-root)) #fc-f7>:not(:first-child){display:none}
 body:not(.fc-editbtn) .gear-hud>button:nth-child(2){display:none}
 .fc-save{color:var(--accent);font-size:.9em}
+.list-row>:has(>.fc-shot){position:relative;padding-left:124px;min-height:76px}.fc-shot{position:absolute;left:0;top:0;width:112px;height:76px;object-fit:cover;object-position:50% 25%;border-radius:8px}
 .newgame-overview-cols>.progress-panel{min-width:440px}.newgame-overview-cols>:not(.progress-panel){min-width:0;flex:1 1 0}
 .newgame-overview::before{content:"New here? Everything is ready: just press Begin Adventure. The tabs above change the world, and you never have to touch them.";display:block;margin:0 0 10px;padding:8px 12px;border-radius:8px;border:1px solid var(--accent);color:var(--text)}
 #fc-f7:hover{opacity:1}
+body.fc-tidy #fc-f7{left:60px;bottom:9px;height:35px;align-items:center}
+body.fc-tidy #fc-f7 button{max-width:176px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body.fc-tidy .hud-log:has(>.log-entries)>.log-controls{position:absolute;inset:0 0 auto;z-index:2;padding:6px 12px;border:0;border-bottom:1px solid var(--border);border-radius:inherit;border-bottom-left-radius:0;border-bottom-right-radius:0;background:var(--panel);opacity:0;pointer-events:none;transition:opacity .15s}
+body.fc-tidy .hud-log:is(:hover,:focus-within)>.log-controls{opacity:1;pointer-events:auto}
+body.fc-tidy .hotbar-slot:has(>.muted:last-child){width:30px;opacity:.4;transition:opacity .15s}
+body.fc-tidy .hotbar-area:hover .hotbar-slot{opacity:1}
+body.fc-tidy .corner-tools button{max-width:40px;padding-inline:10px;overflow:hidden;white-space:nowrap;opacity:.6;transition:max-width .2s,opacity .2s}
+body.fc-tidy .corner-tools button:is(:hover,:focus-visible){max-width:200px;opacity:1}
+body.fc-tidy .location-hud>.muted:last-child{display:none}
+body.fc-tidy .quest-hud:not(:hover,:focus-within) .fh-auto:not(.on){display:none}
 #fc-f7 button{border-radius:999px}
 #mod-menu .fc-keys{font-size:14px}
 .fc-box:hover{background:color-mix(in srgb,var(--accent) 18%,transparent)}

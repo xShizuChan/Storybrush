@@ -7,6 +7,7 @@ h1{font-size:44px;line-height:1.15;text-align:center;margin:0 0 8px}h2{font-size
 .where{font-size:15px;font-style:italic;color:#6d5537;margin:10px 0 4px}p{margin:6px 0;overflow-wrap:anywhere}
 nav{position:sticky;top:0;background:#1c1610;color:#eadfca;padding:10px 16px;display:flex;gap:12px;font:15px system-ui;align-items:center;flex-wrap:wrap}
 select,button,nav a{font:inherit;padding:6px 10px;background:#3a2f22;color:inherit;border:1px solid #6d5537;border-radius:4px;text-decoration:none}
+.done{border:2px solid #b79f74;border-radius:10px;padding:26px 28px;background:#efe0bd}.done h3{font-size:25px;line-height:1.25;text-align:center;margin:0 0 18px}.done h3 small{display:block;font:13px system-ui;letter-spacing:2px;text-transform:uppercase;color:#6d5537}.end{background:#e2d3b4}
 .x{float:right;font:13px system-ui;margin-left:8px;background:none;border:1px solid #b79f74;border-radius:4px;color:#6d5537;cursor:pointer}
 @media print{nav,.x{display:none}body{background:none}main{box-shadow:none;margin:0;max-width:none;background:none}figure{break-inside:avoid}h2{break-before:page;border:0}}
 @media(max-width:700px){main{padding:32px 20px;margin:0}}
@@ -23,7 +24,7 @@ function show(){
   for(const s of list){
     if(s.day&&s.day!==day){day=s.day;m.append(el('h2',{textContent:`Day ${day}`}))}
     const hide=el('button',{className:'x',textContent:'Leave out',title:'Hide this picture until you reload the page'}),
-      f=el('figure',{},el('img',{src:'/view?filename='+encodeURIComponent(s.file),alt:s.text.slice(0,200),loading:'lazy'}),hide,el('div',{className:'where',textContent:[s.time,s.place].filter(Boolean).join(', ')}),...s.text.split('\n').map(t=>el('p',{textContent:t})));
+      f=el('figure',{className:s.kind?'done '+s.kind:''},...(s.kind?[el('h3',{},el('small',{textContent:s.kind==='end'?'The end?':'Quest complete'}),s.title||'')]:[]),el('img',{src:'/view?filename='+encodeURIComponent(s.file),alt:s.text.slice(0,200),loading:'lazy'}),hide,el('div',{className:'where',textContent:[s.time,s.place].filter(Boolean).join(', ')}),...s.text.split('\n').map(t=>el('p',{textContent:t})));
     hide.onclick=()=>f.remove();m.append(f);
   }
 }
