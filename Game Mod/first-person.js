@@ -58,6 +58,56 @@ body.fx-snap #fp-tags{visibility:hidden}
 #fp-tags b{font-size:13px;font-weight:600;color:#fff;text-shadow:0 0 3px #000,0 1px 3px #000}#fp-tags b.foe{color:#ff8f80}#fp-tags b:empty,#fp-tags span:empty{display:none}
 #fp-tags span{max-width:300px;padding:5px 9px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:14px;line-height:1.35;overflow-wrap:anywhere;text-align:center}` }));
 
+  // A drawing folded over a box, front and top. rows: where each line of the drawing begins and ends, 0 to 1. a by b tiles, high meters.
+  // Gives quads of [across, to the front, up, u, v, shade], from -1 (up: 0) to 1. Null for a drawing without a flat front, like a crate seen on its corner or a sack.
+  function fold(rows, kind, a, b, high, fine = true) {
+    const n = rows.length, all = rows.filter(Boolean), shelf = kind === 'shelf', wide = rows.map(r => r ? r[1] - r[0] : 0), most = Math.max(...wide), V = i => i / n, cap = (v, l, h) => Math.max(l, Math.min(h, v));
+    if (!all.length) return null; // an empty picture
+    const start = rows.findIndex(Boolean), first = wide.findIndex(w => w >= most * .5), last = rows.findLastIndex(Boolean), x0 = Math.min(...all.map(r => r[0])), x1 = Math.max(...all.map(r => r[1])), row = i => rows[cap(Math.round(i), first, last)] ?? rows[first];
+    const sides = d => [r => r && r[0] <= x0 + (x1 - x0) * d, r => r && r[1] >= x1 - (x1 - x0) * d], tall = last + 1 - start;
+    if (kind !== 'thin' && (Math.min(...sides(.25).map(f => rows.findLastIndex(f))) + 1 - start < tall * (shelf ? .83 : .95) || Math.max(...sides(.3).map(f => rows.findIndex(f))) - start > tall * (shelf ? .06 : .15))) return null; // it has no corners at the bottom or the top
+    const quads = [], quad = (...points) => quads.push(points);
+    /** Four walls from line r0 to line r1 of the drawing. The drawing gets narrower downward: from edges t to edges u. */
+    const walls = (r0, r1, t, u, z0, z1, I, J) => {
+      const spot = (s, f) => { const l = t[0] + (u[0] - t[0]) * s, r = t[1] + (u[1] - t[1]) * s; return [l + (r - l) * f, V(r0 + (r1 - r0) * s)]; };
+      const wood = (s, f) => { const i = r0 + (r1 - r0) * (.1 + s * .8), [l, r] = row(i); return [l + (r - l) * f, V(i)]; }; // the plain edge beside the shelves
+      const e = Math.min(.3 * a * I, b * J / 2), p = e / (b * J), q = e / (a * I), bent = Math.abs(t[0] - u[0]) + Math.abs(t[1] - u[1]) > .01, whole = [[0, 1, 0, 1]], plank = [[0, 1, .03, .06]], ends = shelf ? plank : [[0, p, 0, q], [p, 1 - p, q, 1 - q], [1 - p, 1, 1 - q, 1]]; // the ends keep their real width, so legs stay legs
+      for (const [i0, j0, i1, j1, pieces, k] of [[I, -J, -I, -J, whole, .6], [I, J, I, -J, ends, .74], [-I, -J, -I, J, ends, .74], [-I, J, I, J, whole, 1]]) {
+        if (kind === 'thin' && k > .7 && k < .8) continue;
+        const down = !bent && pieces !== plank ? 1 : fine ? 6 : 2, over = fine && bent && pieces !== plank ? pieces === whole ? 6 : 2 : 1; // small pieces keep stretched lines straight
+        for (const [m, o, f, g] of pieces) if (o - m > .001) for (let n = 0; n < down * over; n++) {
+          const at = (c, y, x) => [i0 + (i1 - i0) * c, j0 + (j1 - j0) * c, z1 + (z0 - z1) * y, ...(pieces === plank ? wood : spot)(y, x), k * (.85 + .15 * (z1 + (z0 - z1) * y))];
+          const s = Math.floor(n / over) / down, z = s + 1 / down, c = n % over / over, d = c + 1 / over, [m0, m1, f0, f1] = [m + (o - m) * c, m + (o - m) * d, f + (g - f) * c, f + (g - f) * d];
+          quad(at(m0, s, f0), at(m1, s, f1), at(m1, z, f1), at(m0, z, f0));
+        }
+      }
+    };
+    if (kind === 'thin') { walls(start, last + 1, [x0, x1], [x0, x1], 0, 1, 1, 1); return quads; }
+    // Where the top ends and the front begins: at its widest, because what's nearer is drawn bigger. A drawing without perspective: by its proportions.
+    const span = last + 1 - first, widest = wide.findIndex((w, i) => i >= first && w >= most * .97) - first, drawn = widest >= span * .15;
+    let mid = first + (shelf ? (widest > span * .3 ? .06 : cap(widest / span, .03, 1)) * span : drawn ? Math.min(widest, span * .92) : span * b * .7 / (b * .7 + high * .8));
+    let legs = 0; // where it suddenly gets narrower: legs that stand a little inward
+    for (let i = Math.round(drawn || kind === 'bed' ? mid : first + span * .3); !shelf && !legs && i < last - 3; i++) if (wide[i] > most * .85 && wide[i + 2] > most * .35 && wide[i] - wide[i + 2] > most * .06) legs = i + 1;
+    if (legs && legs < mid + 2) mid = legs - Math.max(1.5, (legs - first) * .12);
+    const edge = row(mid), [el, er] = edge, near = er - el, bottom = row(last - tall * .05);
+    if (legs) {
+      const under = row(legs + 2), I = cap((under[1] - under[0]) / near, .4, 1), J = 1 - Math.min((1 - I) * a / b, .25), z = 1 - (legs - mid) / (last + 1 - mid);
+      walls(legs + 1, last + 1, under, bottom[1] - bottom[0] > most * .3 ? bottom : under, 0, z, I, J);
+      walls(mid, legs, edge, row(legs - 1), z, 1, 1, 1);
+    } else {
+      const w = i => { const [l, r] = row(mid + (last - mid) * i); return r - l; }, h = near / 2 * (1 - cap(1 - (1 - w(.95) / w(.4)) / .55, .7, 1.05));
+      walls(mid, last + 1, edge, [el + h, er - h], 0, 1, 1, 1);
+    }
+    const plain = (k, ...points) => quads.unshift(points.map(p => [...p, el + near * .12, V(mid + 1), k])); // one color behind the drawing, for what it leaves empty
+    plain(.9, [-1, -1, .995], [1, -1, .995], [1, 1, .995], [-1, 1, .995]);
+    if (shelf) for (const [i0, j0, i1, j1, k] of [[1, 1, 1, -1, .68], [-1, -1, -1, 1, .68]]) plain(k, [i0 * .99, j0 * .99, .99], [i1 * .99, j1 * .99, .99], [i1 * .99, j1 * .99, .02], [i0 * .99, j0 * .99, .02]);
+    const far = row(first + (mid - first) * .3), flat = mid - first < span * .1, bl = flat ? el : cap(el + (far[0] - el) / .7, el, el + near * .3), br = flat ? er : cap(er + (far[1] - er) / .7, er - near * .3, er); // the far edge, as if it had no round corners
+    const top = s => { const back = br - bl, w = back + (near - back) * s; return [near - back < .02 ? 2 * s - 1 : 2 * (1 / back - 1 / w) / (1 / back - 1 / near) - 1, bl + (el - bl) * s, br + (er - br) * s, V(first + (mid - first) * s)]; };
+    const steps = near - (br - bl) < .02 ? 1 : fine ? 6 : 2;
+    for (let i = 0; i < steps; i++) { const [j, l, r, v] = top(i / steps), [j2, l2, r2, v2] = top((i + 1) / steps); for (let c = 0; c < steps; c += 2) { const [p, q] = [c / steps, Math.min(1, (c + 2) / steps)], at = (f, y, x0, x1, w) => [2 * f - 1, y, 1, x0 + (x1 - x0) * f, w, 1.04]; quad(at(p, j, l, r, v), at(q, j, l, r, v), at(q, j2, l2, r2, v2), at(p, j2, l2, r2, v2)); } }
+    return quads;
+  }
+
   let gl, main, sky, still, moving, screen, blank; // the graphics card's side of it
   function program(vs, fs) {
     const p = gl.createProgram();
@@ -191,6 +241,7 @@ body.fx-snap #fp-tags{visibility:hidden}
     t = [n, n, 0, 0];
     for (let i = 0; i < n * n; i++) if (d[i * 4 + 3] > 60) { const x = i % n, y = i / n | 0; t = [Math.min(t[0], x), Math.min(t[1], y), Math.max(t[2], x + 1), Math.max(t[3], y + 1)]; }
     t = t[2] ? t.map(v => v / n) : [0, 0, 1, 1];
+    t.rows = Array.from({ length: n }, (_, y) => { const on = x => d[(y * n + x) * 4 + 3] > 60; let l = 0, r = n; while (l < n && !on(l)) l++; while (r > l && !on(r - 1)) r--; return r > l ? [l / n, r / n] : null; });
     trims.set(img, t);
     return t;
   }
@@ -208,6 +259,7 @@ body.fx-snap #fp-tags{visibility:hidden}
     for (const e of w.entities) {
       if (e === w.player || !e.pos || e.id === w.player.attachment?.to) continue; // you, and what you're sitting in
       const [x, y] = middle(e), dx = x - ex, dy = y - ey, away = Math.hypot(dx, dy), deep = dx * cam.f[0] + dy * cam.f[1];
+      if (Math.abs(dx * cam.r[0] + dy * cam.r[1]) > Math.max(0, deep) * cam.h * 1.3 + 4) continue; // beside the screen
       if (away > cam.far || deep < .3 && !(e.objectTemplate?.door || (e.objectTemplate?.heightM ?? 1) <= .15)) continue;
       const v = s.views.get(e.id), lit = cam.over === e.id ? [1.3, 1.3, 1.3] : WHITE;
       if (!v || e.attachment && !v.container.visible) continue; // inside something closed
@@ -231,19 +283,21 @@ body.fx-snap #fp-tags{visibility:hidden}
       if (!src) continue;
       const key = v.sprite.texture.key, t = trim(src), like = (t[2] - t[0]) * src.width / ((t[3] - t[1]) * src.height), tall = e.type === 'npc' ? 1.7 : e.objectTemplate?.heightM ?? 1, fit = R.fit(e, t, src.width, src.height), kind = e.type === 'npc' ? 'npc' : R.kindOf(e.objectTemplate ?? e);
       if (fit.low) { lying(flat, key, src, null, x, y, fit.w, fit.h); up.push({ e, deep, away, at: [x, y], floor: true }); continue; }
-      if (/box|shelf|table|bed/.test(kind) && !/\b(chair|stool|sofa|couch|throne|pew|seat|stairs?|stair\w+|ladder|(?<!(work|tool|craft|alchemy|potion)\s?)bench(es)?)s?\b/i.test(e.name)) { // furniture stands still: its picture is folded over a box, front and top
-        const look = [270, 180, 90, 0][(e.rot ?? 0) % 4] * RAD, side = (e.rot ?? 0) % 2, [a, b] = side ? [e.size[1], e.size[0]] : e.size, small = a * b === 1 ? Math.min(.96, .5 + .5 * tall) : .96;
-        const w = a * small / 2, d = b * small / 2, top = kind === 'bed' ? Math.min(.7, tall) : tall, up0 = b * .7 / (b * .7 + top * .8), [u0, v0, u1, v1] = t, vm = v0 + (v1 - v0) * up0, [fx, fy] = [Math.cos(look), Math.sin(look)], o = [];
-        const p = (i, j, z, u, q, k) => [x - fy * i + fx * j, y + fx * i + fy * j, z, u, q, k], wall = (i0, j0, i1, j1, k) => shape(o, [p(i0, j0, top, u0, vm, k), p(i1, j1, top, u1, vm, k), p(i1, j1, 0, u1, v1, k * .85), p(i0, j0, 0, u0, v1, k * .85)], lit);
-        wall(w, -d, -w, -d, .6); wall(w, d, w, -d, .74); wall(-w, -d, -w, d, .74); wall(-w, d, w, d, 1);
-        shape(o, [p(-w, -d, top, u0, v0, 1.04), p(w, -d, top, u1, v0, 1.04), p(w, d, top, u1, vm, 1.04), p(-w, d, top, u0, vm, 1.04)], lit);
+      const boxy = /box|shelf|table|bed/.test(kind) && !/\b(chair|stool|sofa|couch|throne|pew|seat|stairs?|stair\w+|ladder|(?<!(work|tool|craft|alchemy|potion)\s?)bench(es)?)s?\b/i.test(e.name), thin = /\b(fence|railing|palisade|door)\b/i.test(e.name);
+      const broad = boxy && e.objectTemplate && R.turned(e.objectTemplate), [sx, sy] = e.size, look = (broad ? sx >= sy ? 270 : 0 : [270, 180, 90, 0][(e.rot ?? 0) % 4]) * RAD, [a, b] = broad ? [Math.max(sx, sy), Math.min(sx, sy)] : (e.rot ?? 0) % 2 ? [sy, sx] : [sx, sy], // shelves and cabinets show their broad side
+        top = kind === 'bed' ? Math.min(.7, tall) : tall, as = `${kind}|${a}|${b}|${top}|${thin}`;
+      if (boxy && t.as !== as) { t.as = as; [t.box, t.plain] = [true, false].map(fine => fold(t.rows, thin ? 'thin' : kind, a, b, top, fine)); }
+      if (boxy && t.box) { // furniture stands still: its picture is folded over a box, front and top
+        const small = a * b === 1 ? Math.min(.96, .5 + .5 * tall) : .96, w = a * small / 2, d = thin ? .05 : b * small / 2, [fx, fy] = [Math.cos(look), Math.sin(look)], o = [];
+        const ei = dx * fy - dy * fx, ej = -dx * fx - dy * fy, edgeOn = ([p, q]) => p[2] === q[2] && (p[0] === q[0] && p[1] !== q[1] ? Math.abs(ei - p[0] * w) : p[1] === q[1] && Math.abs(p[1]) > .5 ? Math.abs(ej - p[1] * d) : 9) < away * .07; // a side seen edge-on is only a dark line
+        for (const q of away < 7 ? t.box : t.plain) if (q[2][2] === q[0][2] || !edgeOn(q)) shape(o, q.map(([i, j, z, u, v, k]) => [x - fy * i * w + fx * j * d, y + fx * i * w + fy * j * d, z * top, u, v, k]), lit);
         lying(flat, 'shadow', shadow(), null, x, y, e.size[0] * small * 1.35, e.size[1] * small * 1.35);
         up.push({ id: key, src, o, e, deep, away, at: [x, y], wide: Math.max(w, d) * 2, high: top, head: top });
         continue;
       }
       // Round and thin things look the same from every side, so they turn with you.
-      const high = kind === 'tree' ? fit.high / Math.min(4.4, Math.max(2.2, tall * .85)) * Math.min(7, Math.max(2.4, tall)) : kind === 'stall' ? Math.max(2.3, tall) : kind === 'round' ? tall + e.size[1] * .22 : tall;
-      const wide = /tree|pole|plant/.test(kind) ? high * like : kind === 'npc' ? high * like : Math.min(fit.wide, high * like * 1.4);
+      const solid = boxy ? Math.min(fit.wide, (tall + b * .4) * like) : 0, high = solid ? solid / like : kind === 'tree' ? fit.high / Math.min(4.4, Math.max(2.2, tall * .85)) * Math.min(7, Math.max(2.4, tall)) : kind === 'stall' ? Math.max(2.3, tall) : kind === 'round' ? tall + e.size[1] * .22 : tall;
+      const wide = solid || (/tree|pole|plant/.test(kind) ? high * like : kind === 'npc' ? high * like : Math.min(fit.wide, high * like * 1.4));
       lying(flat, 'shadow', shadow(), null, x, y, Math.max(.5, Math.min(wide, e.size[0] * 1.2)) * 1.1, Math.max(.4, Math.min(wide, e.size[1] * 1.2)) * .8);
       stand(key, src, null, wide, high, .02, t, { head: high });
     }
@@ -472,7 +526,7 @@ body.fx-snap #fp-tags{visibility:hidden}
   window.addEventListener('keyup', e => held.delete(e.code), true);
   window.addEventListener('blur', () => held.clear());
 
-  window.__firstPerson = { toggle, row, edges, crosses, get on() { return on; }, get turn() { return yaw / RAD - 90; } };
+  window.__firstPerson = { toggle, row, edges, crosses, fold, get on() { return on; }, get turn() { return yaw / RAD - 90; } };
   tab('First person', () => [
     el('p', { textContent: 'See the world through your own eyes. Everything works as it does from above: walk, talk, click people and things, or type what you do.' }),
     el('div', { className: 'mm-row' }, el('button', { textContent: on ? 'Back to the normal view' : '👁 Look through your own eyes', onclick: () => { menu(); toggle(); } })),

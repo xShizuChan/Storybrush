@@ -214,7 +214,7 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
 // First person: which side of someone you see, and where the walls are.
 {
   (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'first-person.js'), 'utf8'));
-  const { row, edges, crosses } = window.__firstPerson;
+  const { row, edges, crosses, fold } = window.__firstPerson;
   assert.deepEqual([row(270, 90), row(90, 90), row(180, 90), row(0, 90), row(0, 0), row(180, 0), row(-90, 450)], [0, 4, 2, 6, 4, 0, 0], 'front, back and sides');
   const room = (x, openings) => ({ position: [x, 0], size: [3, 2], wall: 'brick', openings });
   const { walls, gaps } = edges([room(0, [[2, 0, 'e'], [1, 1, 'n'], [0, 0, 'w']]), room(3, [[3, 0, 'w']]), { position: [0, 0], size: [9, 9] }]);
@@ -222,6 +222,18 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   assert.equal(walls.size, 18 - 3);
   assert(edges([room(0, [[2, 0, 'e']]), room(3, [])]).walls.has('3,0,1'), 'closed by the room next door');
   assert(crosses([0, 0], [2, 2], [0, 2, 2, 0]) && !crosses([0, 0], [.5, .5], [0, 2, 2, 0]));
+  // drawings by their left and right edge, line by line: a table seen in perspective with legs that stand inward, a crate on its corner, a round sack
+  const lines = f => Array.from({ length: 64 }, (_, i) => f(i / 64)), near = (p, q) => Math.abs(p - q) < .03;
+  const table = fold(lines(y => y < .5 ? [.2 - .4 * y, .8 + .4 * y] : y < .6 ? [0, 1] : [.12, .88]), 'table', 2, 1, .8);
+  const tops = table.filter(q => q.every(p => p[2] === 1)), low = table.flat().filter(p => p[2] < .01);
+  const area = tops.reduce((n, [p, q, r]) => n + (q[0] - p[0]) * (r[1] - q[1]), 0);
+  assert(near(tops[0][0][3], .2) && near(tops.at(-1)[2][3], 1) && Math.abs(area - 4) < 1e-6, 'the top is stretched over the whole table, without gaps');
+  assert(low.length && low.every(p => near(Math.abs(p[0]), .76)), 'the legs stand under it, where they are drawn');
+  assert.equal(fold(lines(y => y < .3 ? [.5 - y * 1.6, .5 + y * 1.6] : y < .7 ? [0, 1] : [(y - .7) * 1.6, 1 - (y - .7) * 1.6]), 'box', 1, 1, .8), null, 'a crate on its corner is no box from the front');
+  assert.equal(fold(lines(y => [.5 - Math.sqrt(y * (1 - y)), .5 + Math.sqrt(y * (1 - y))].map(v => v + 1e-9 * y)), 'box', 1, 1, .6), null, 'nor is a sack');
+  assert.equal(fold(lines(() => null), 'table', 1, 1, .8), null, 'nor is an empty picture');
+  const shelf = fold(lines(() => [.1, .9]), 'shelf', 2, 1, 2);
+  assert(shelf.filter(q => q.every(p => Math.abs(p[0]) === 1 && p[0] === q[0][0])).every(q => q.every(p => p[3] < .16)), 'no books on the side of a shelf');
   console.log('first person OK');
 }
 // Rooms: everything stands where it belongs, nothing overlaps, every door stays free.
