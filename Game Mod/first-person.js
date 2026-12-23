@@ -253,7 +253,7 @@ body.fx-snap #fp-tags{visibility:hidden}
       const o = [], [a, b] = i.flip ? [1, 0] : [0, 1];
       if (i.on === 'floor') { shape(o, [[i.x - i.w / 2, i.y + i.h / 2, .008, a, 0], [i.x + i.w / 2, i.y + i.h / 2, .008, b, 0], [i.x + i.w / 2, i.y - i.h / 2, .008, b, 1], [i.x - i.w / 2, i.y - i.h / 2, .008, a, 1]]); flat.unshift({ id, src: i.img, frame: null, o }); continue; }
       if (i.on === 'wall') {
-        const y = Math.round(i.y - .5) - THICK - .015, k = 1.45, z = i.light ? 1.75 : 1.6, w = i.wide * k / 2, h = i.h * k / 2;
+        const y = i.row - THICK - .015, k = 1.45, z = i.light ? 1.75 : 1.6, w = i.wide * k / 2, h = i.h * k / 2;
         if (ey < y) shape(o, [[i.x - w, y, z + h, 0, 0], [i.x + w, y, z + h, 1, 0], [i.x + w, y, z - h, 1, 1], [i.x - w, y, z - h, 0, 1]]);
       } else {
         const w = i.wide / 2, [rx, ry] = cam.r;

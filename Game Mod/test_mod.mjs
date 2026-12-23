@@ -251,6 +251,18 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   assert(list.some(o => o.on === 'wall') && list.every(o => o.on !== 'up' || !solid.includes(`${Math.floor(o.x)},${Math.floor(o.y)}`)), 'plants stand where nothing else is');
   const post = fit(thing('Lantern post', [0, 0], [1, 1], 3), [.3, 0, .7, 1], 512, 1024), shelf = fit(all.find(e => e.name === 'Bookshelf'), [0, 0, 1, 1], 500, 500);
   assert(post.high > 2.2 && Math.abs(post.wide / post.high - .2) < .03, 'a lamp is tall and keeps its proportions'); assert(Math.abs(shelf.mid + shelf.high / 2 - .45) < .02, 'it stands on the bottom of its spot');
+  const inn = { id: 'i', name: 'Tavern', position: [0, 0], size: [16, 9], wall: 'wood', ground: 'wood', openings: [[8, 0, 's']] };
+  const full = [...[2, 7, 11].flatMap(x => [thing('Oak table', [x, 4], [2, 1], .8), thing('Oak bench', [x, 6], [2, 1], .5)]), ...[[1, 1], [14, 2], [6, 7], [12, 1]].map(p => thing('Crate', p, [1, 1], .8)), thing('Bookshelf', [9, 2], [1, 2], 2)], hall = { regions: [inn], entities: full };
+  apply(arrange(hall, inn));
+  const small = details(hall, inn, [inn]), rugs = small.filter(o => /^rug/.test(o.pic)), tall = new Set(full.filter(e => e.objectTemplate.heightM > 1).flatMap(cells));
+  assert(rugs.length, 'the tables get a rug');
+  for (const o of rugs) for (const { name, pos: [x, y], size: [a, b] } of full) {
+    const [l, d, r, u] = [o.x - o.w / 2, o.y - o.h / 2, o.x + o.w / 2, o.y + o.h / 2];
+    assert(x + a <= l + .1 || x >= r - .1 || y + b <= d || y >= u - .1 || x >= l && x + a <= r && y >= d && y + b <= u, `${name} stands on the rug or beside it, not halfway`);
+  }
+  assert(small.filter(o => o.on === 'wall').every(o => o.row === 9 && !tall.has(`${Math.floor(o.x)},8`)), 'pictures hang on the wall, not behind a shelf');
+  const crates = full.filter(e => e.name === 'Crate').map(e => e.pos);
+  assert(crates.every(p => crates.some(q => Math.abs(p[0] - q[0]) + Math.abs(p[1] - q[1]) === 1)), 'crates stand together');
   const camp = { id: 'c', name: 'Camp', position: [0, 0], size: [20, 20], ground: 'grass', shape: 'organic', openings: [] }, tents = [1, 4, 9, 14].map(x => thing('Tent', [x, 9], [2, 2], 2)), edge = thing('Tent', [0, 0], [2, 2], 2);
   const plan = arrange({ regions: [camp], entities: [...tents, edge] }, camp);
   assert(plan.every(({ e, pos }) => e !== edge && pos.every(n => n >= 3 && n <= 15)), 'a camp has wavy edges: nothing moves out to them');

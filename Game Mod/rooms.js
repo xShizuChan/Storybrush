@@ -61,7 +61,7 @@
       const role = t?.name ? roleOf(t) : 'stay';
       const fixed = home !== r || !own.has(key(Math.floor(e.pos[0] + a / 2), Math.floor(e.pos[1] + b / 2))) || !t || role === 'stay' || e.scenery || e.portal || t.vehicle || t.sheet || e.attachment || e.knock || w.entities.some(o => o.attachment?.to === e.id);
       if (fixed) { if (e.portal) for (const c of cells(Math.floor(e.pos[0]) - 1, Math.floor(e.pos[1]) - 1, [a + 2, b + 2])) keep.add(key(...c)); if ((t?.heightM ?? 1) > .15) for (const c of cells(Math.floor(e.pos[0]), Math.floor(e.pos[1]), e.size)) solid.set(key(...c), e); }
-      else mine.push({ e, t, role, size: sizeOf(t), flat: (t.heightM ?? 1) <= .15 });
+      else mine.push({ e, t, role, size: sizeOf(t), flat: (t.heightM ?? 1) <= .15 && role !== 'bed' }); // a straw bed is low too, but it's no rug
     }
     if (!mine.length || !indoors && mine.length > 14) return []; // a camp or a market full of things was set up on purpose
     const out = [], left = new Set(mine), of = role => mine.filter(m => left.has(m) && m.role === role);
@@ -87,7 +87,8 @@
       }
     };
     const W = X1 - X0 + 1, H = Y1 - Y0 + 1, low = indoors && H > 3 ? Y0 + 1 : Y0, midX = X0 + W / 2; // the front wall hides the row behind it
-    const near = (x, y, far = 40) => { const all = []; for (let d = 0; d <= far; d++) for (let i = -d; i <= d; i++) for (let j = -d; j <= d; j++) if (Math.max(Math.abs(i), Math.abs(j)) === d && y + j >= low) all.push([Math.round(x) + i, Math.round(y) + j]); return all; };
+    const near = (x, y, far = 40, from = low) => { const all = []; for (let d = 0; d <= far; d++) for (let i = -d; i <= d; i++) for (let j = -d; j <= d; j++) if (Math.max(Math.abs(i), Math.abs(j)) === d && y + j >= from) all.push([Math.round(x) + i, Math.round(y) + j]); return all; };
+    const area1 = m => m.size[0] * m.size[1];
     const byName = list => [...list].sort((a, b) => list.filter(o => o.t === b.t).length - list.filter(o => o.t === a.t).length || b.size[0] - a.size[0] || a.t.name.localeCompare(b.t.name) || (a.e.id > b.e.id ? 1 : -1));
 
     /** A tidy line of things, centered, its top at row y. What doesn't fit stays for later. */
@@ -116,7 +117,9 @@
       const fits = Math.max(1, Math.floor((wide + space) / (a + space))), cols = Math.min(n, fits, most ?? (n <= 5 ? n : Math.ceil(Math.sqrt(n * wide * (b + space) / Math.max(1, high * (a + space)))))), rows = Math.ceil(n / cols);
       const sx = cols > 1 ? Math.min(a + space + 2, Math.floor((wide - a) / (cols - 1))) : 0, sy = rows > 1 ? Math.max(b + 1, Math.min(b + space, Math.floor((high - b) / (rows - 1)))) : 0;
       const left0 = Math.round((x0 + x1 + 1 - (cols - 1) * sx - a) / 2), top0 = Math.round((y0 + y1 + 1 + (rows - 1) * sy - b) / 2);
-      byName(list).forEach((m, i) => put(m, near(left0 + (i % cols) * sx, top0 - Math.floor(i / cols) * sy, 4)));
+      const row = byName(list), last = n - (rows - 1) * cols, at = i => [left0 + (i % cols) * sx + (i >= n - last ? Math.round((cols - last) * sx / 2) : 0), top0 - Math.floor(i / cols) * sy]; // a short last row stands in the middle
+      const [dx, dy] = near(0, 0, 3, -99).sort(([a, b], [c, d]) => Math.abs(a) * 1.5 + Math.abs(b) - Math.abs(c) * 1.5 - Math.abs(d)).find(([dx, dy]) => row.every((m, i) => { const [x, y] = at(i); return x + dx >= x0 && x + dx + m.size[0] - 1 <= x1 && y + dy >= y0 && y + dy + m.size[1] - 1 <= y1 && cells(x + dx, y + dy, m.size).every(c => own.has(key(...c)) && !solid.has(key(...c)) && !keep.has(key(...c))); })) ?? [0, 0]; // something in the way? The whole grid moves over, so its rows stay straight
+      row.forEach((m, i) => { const [x, y] = at(i); put(m, near(x + dx, y + dy, 4)); });
     };
     const beside = (o, m) => { // the four sides of something, left and right first
       const [x, y] = o.pos, [a, b] = o.size, [c, d] = m.size, my = y + Math.floor((b - d) / 2), mx = x + Math.floor((a - c) / 2);
@@ -150,7 +153,7 @@
       if (rows.length) grid(rows, [X0 + 1, low, X1 - 1, altar ? Y1 - 3 : Y1 - 1], altar ? 2 : 1, altar && 2);
       const middle = of('middle');
       grid(middle, [X0 + 1, low, X1 - 1, Math.max(low, top - 1)], 2);
-      grid(of('table'), [X0 + 1, low, X1 - 1, Math.max(low, top - 1)], 2);
+      grid([...of('counter'), ...of('table')], [X0 + 1, low, X1 - 1, Math.max(low, top - 1)], 2);
       grid(of('stall'), [X0 + 1, low, X1 - 1, Math.max(low, top - 1)], 2);
     } else {
       const middle = [...of('altar'), ...of('middle')], [ax, ay] = [X0 + (W > 6 ? 2 : 1), Y0 + (H > 6 ? 1 : 0)], [bx, by] = [X1 - (W > 6 ? 2 : 1), Y1 - (H > 6 ? 1 : 0)];
@@ -188,6 +191,23 @@
       for (const m of bench) put(m, [...[X0, X1].flatMap(x => Array.from({ length: H }, (_, i) => [x === X0 ? X0 : X1 - m.size[0] + 1, Y1 - i])).filter(([, y]) => y >= low), ...near(midX, low)]);
       const far = c => Math.min(...doors.map(d => Math.hypot(d[0] - c[0], d[1] - c[1])), 99); // stacks stand in the corner farthest from the door
       const [cx, cy] = corners.slice(0, 4).sort((a, b) => far(b) - far(a))[0], in1 = cx === X0 ? 1 : -1, down = cy === Y1 ? -1 : 1;
+      const pile = byName(of('pile')).filter(m => area1(m) === 1), n = pile.length;
+      if (n > 2) { // crates and sacks: one tidy stack against a wall, not one here and one there
+        const stacks = [];
+        for (const cols of new Set([Math.ceil(Math.sqrt(n)), Math.ceil(n / 2), 2, 3, n, 1])) {
+          const rows = Math.ceil(n / cols);
+          for (let x = X0; x <= X1 - cols + 1; x++) for (let y = low; y <= Y1 - rows + 1; y++) {
+            const side = (x === X0 || x === X1 - cols + 1) + (y === Y1 - rows + 1);
+            if (!side || !cells(x, y, [cols, rows]).every(c => own.has(key(...c)) && !solid.has(key(...c)) && !keep.has(key(...c)))) continue;
+            stacks.push({ x, y, cols, rows, good: side * 4 + Math.min(8, far([x + cols / 2, y + rows / 2])) - Math.abs(cols - rows) });
+          }
+        }
+        for (const { x, y, cols, rows } of stacks.sort((a, b) => b.good - a.good).slice(0, 60)) { // the best one where you can still get to every crate
+          const done = [];
+          if (pile.every((m, i) => { const now = put(m, [[x === X0 ? x + i % cols : x + cols - 1 - i % cols, y + rows - 1 - Math.floor(i / cols)]]); return now && done.push([m, now]); })) break;
+          for (const [m, now] of done) { left.add(m); out.splice(out.indexOf(now), 1); for (const c of cells(...now.pos, now.size)) solid.delete(key(...c)); }
+        }
+      }
       const heap = [];
       for (let d = 0; d < Math.max(W, H); d++) for (let i = 0; i <= d; i++) if (i < 2 || d - i < 2) heap.push([cx + in1 * i, cy + down * (d - i)]);
       for (const m of byName([...left])) put(m, [...heap, ...near(cx, cy)].filter(([, y]) => y >= low));
@@ -198,10 +218,11 @@
       const by = (list, [x, y], far = 14) => [...list].map(c => [c, Math.hypot(c[0] - x, c[1] - y)]).filter(([, d]) => d <= far).sort((a, b) => a[1] - b[1]).map(([c]) => c);
       const stalls = out.filter(o => roleOf(o.e.objectTemplate) === 'stall');
       for (const m of byName([...left])) {
-        const at = m.e.pos, friends = out.filter(o => left.size && !o.flat && roleOf(o.e.objectTemplate) === 'pile').flatMap(o => [[o.pos[0] + 1, o.pos[1]], [o.pos[0] - 1, o.pos[1]]]);
+        const at = m.e.pos, along = front.filter(([x, y]) => front.some(c => c[0] === x + m.size[0] - 1 && c[1] === y)), friends = // not sticking out past the corner of a house
+          out.filter(o => left.size && !o.flat && roleOf(o.e.objectTemplate) === 'pile').flatMap(o => [[o.pos[0] + 1, o.pos[1]], [o.pos[0] - 1, o.pos[1]]]);
         if (m.role === 'lamp') put(m, by(porch, at));
-        else if (m.role === 'pile') put(m, [...stalls.flatMap(o => [[o.pos[0] + o.size[0], o.pos[1]], [o.pos[0] - 1, o.pos[1]]]), ...by(friends, at, 8), ...by(front, at)]);
-        else if (/seat|wall|table|counter/.test(m.role)) put(m, by(front, at));
+        else if (m.role === 'pile') put(m, [...stalls.flatMap(o => [[o.pos[0] + o.size[0], o.pos[1]], [o.pos[0] - 1, o.pos[1]]]), ...by(friends, at, 8), ...by(along, at)]);
+        else if (/seat|wall|table|counter/.test(m.role)) put(m, by(along, at));
       }
     }
     // Whatever is left keeps its place if that is still free, or takes the nearest free one.
@@ -228,7 +249,7 @@
       y = fh / 2 - Math.max(.05, (fh - h) / 2) - h / 2;
     }
     const r = n => Math.round(n * 100) / 100;
-    return { w: r(w / bw), h: r(h / bh), x: r(x - ((part[0] + part[2]) / 2 - .5) * w / bw), y: r(y - ((part[1] + part[3]) / 2 - .5) * h / bh), wide: w, high: h, mid: y, flip: (kind === 'tree' || kind === 'plant') && spin(e.id) % 2 === 1, low: kind === 'flat' || tall <= .15 };
+    return { w: r(w / bw), h: r(h / bh), x: r(x - ((part[0] + part[2]) / 2 - .5) * w / bw), y: r(y - ((part[1] + part[3]) / 2 - .5) * h / bh), wide: w, high: h, mid: y, kind, foot: Math.min(.55, .14 + w * .16), flip: (kind === 'tree' || kind === 'plant') && spin(e.id) % 2 === 1, low: kind === 'flat' || tall <= .15 };
   }
 
   window.__rooms = { kindOf, roleOf, sizeOf, turned, arrange, roomAt, area, fit };
@@ -359,15 +380,32 @@
       return list.sort((a, b) => b.over - a.over || (a.entity.type === 'object') - (b.entity.type === 'object') || !!a.entity.dead - !!b.entity.dead || a.dist - b.dist);
     };
   }
+  /** The soft dark spot where something touches the ground. Without it things seem to float, above all at night and indoors. */
+  function shade(s) {
+    if (!s.textures.exists('storybrush-shade')) {
+      const c = el('canvas', { width: 64, height: 64 }), g = c.getContext('2d'), d = g.createRadialGradient(32, 32, 6, 32, 32, 31);
+      d.addColorStop(0, '#000c'); d.addColorStop(.55, '#0007'); d.addColorStop(1, '#0000'); g.fillStyle = d; g.fillRect(0, 0, 64, 64);
+      s.textures.addCanvas('storybrush-shade', c);
+    }
+    return s.add.image(0, 0, 'storybrush-shade').setAlpha(.6);
+  }
+  function standOn(s, n, x, y, wide, high, on) {
+    if (!n.foot?.active) { if (!on) return; n.foot = shade(s); n.container.addAt(n.foot, 0); }
+    n.foot.setVisible(on);
+    if (on) n.foot.setPosition(x * PX, y * PX).setDisplaySize(wide * PX, high * PX);
+  }
   let scene = null, frame = 0;
   function each() {
     const s = scene, w = S.world, me = w?.player;
     if (!me?.pos || !s.views) return;
     const [mx, my] = [me.pos[0] + .5, me.pos[1]], look = ++frame % 6 === 0;
     for (const n of s.views.values()) {
+      const c = n.charSprite;
+      if (look && c && n.container.visible && n.entity.type !== 'object') standOn(s, n, c.x / PX, c.y / PX, c.displayWidth / PX * .55, .22, c.visible && !n.entity.dead && !n.toppled);
       if (!n.sprite || !n.container.visible || n.entity.type !== 'object') continue;
       const f = place(s, n);
       if (!look || !f) continue;
+      standOn(s, n, 0, f.mid + f.high / 2 - f.foot * .3, f.wide * (f.kind === 'tree' ? .4 : 1.08), f.foot, !f.low);
       // Standing behind something tall: it turns see-through, so you never lose sight of yourself.
       const e = n.entity, foot = e.pos[1], hides = !f.low && f.high > e.size[1] + .5 && my >= foot + e.size[1] - .5 && my < foot + f.high - .3 && Math.abs(mx - e.pos[0] - e.size[0] / 2) < f.wide / 2 + .2;
       if (hides !== !!n.thin) { n.thin = hides; n.sprite.setAlpha(hides ? .4 : 1); n.outline?.setVisible(!hides); }
@@ -382,8 +420,37 @@
   const THEMES = [['ruin', 'ruin|courtyard|crypt|barrow|undercroft|tomb|cell|dungeon|prison|sewer|tunnel|cave|slag|warren'], ['holy', 'chapel|church|temple|shrine|nave|vestry|cathedral|altar'], ['kitchen', 'kitchen|pantry|cook|butcher|bakery|galley'], ['sick', 'clinic|ward|infirm|hospital|apothecar|herb|potion|alchem'],
     ['machine', 'turbine|control|pump|engine|containment|reactor|lab|bay|gear'], ['work', 'forge|work|mill|weav|tool|crib|smith|loom|assembly|garage|craft'], ['guard', 'guard|watch|barrack|armou?r|keep|fort|vault|gate'], ['study', 'study|librar|archive|office|record|reading|school|class|ledger|chart|telescope|rectory|clerk|teller|hall of'],
     ['store', 'store|stock|granary|barn|byre|cellar|closet|loft|lockup|attic|shed'], ['bed', 'bed|bunk|sleep|dorm|guest|chamber|quarters|room']].map(([k, words]) => [k, new RegExp(words, 'i')]);
-  const BIG = { 'banner-red': [.72, 1.15], 'banner-blue': [.72, 1.15], tapestry: [1.5, .95], cobweb: [.8, .75], ivy: [1.1, 1], lamp: [.42, .7], torch: [.36, .75], mirror: [.5, .75], clock: [.45, .7], window: [.8, .75] }, shapeOf = name => BIG[name] ?? [1.1, .72];
-  const themeOf = (r, inside) => inside.some(e => e.objectTemplate?.forSleep) && !/cell|crypt/i.test(r.name) ? 'bed' : THEMES.find(([, x]) => x.test(r.name))?.[0] ?? 'home';
+  const BIG = { 'banner-red': [.58, .92], 'banner-blue': [.58, .92], tapestry: [1.25, .8], cobweb: [.8, .75], ivy: [1.05, .95], lamp: [.4, .66], torch: [.34, .7], mirror: [.46, .7], clock: [.42, .66] }, shapeOf = name => BIG[name] ?? [1, .66];
+  const themeOf = (r, inside) => inside.some(e => e.objectTemplate?.forSleep && roleOf(e.objectTemplate) === 'bed') && // you can sleep on a hay bale too, but that makes no bedroom
+    !/cell|crypt/i.test(r.name) ? 'bed' : THEMES.find(([, x]) => x.test(r.name))?.[0] ?? 'home';
+  /** Where rugs go: [left, bottom, right, top]. Everything stands either wholly on a rug or wholly beside it. */
+  function rugs(r, things, mine) {
+    const [X0, Y0] = r.position, [W, H] = r.size, box = e => [e.pos[0], e.pos[1], e.pos[0] + e.size[0], e.pos[1] + e.size[1]], role = e => roleOf(e.objectTemplate ?? { name: '' });
+    const around = list => list.map(box).reduce((p, q) => [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[2], q[2]), Math.max(p[3], q[3])]);
+    const fits = ([a, b, c, d]) => a >= X0 + .4 && c <= X0 + W - .4 && d <= Y0 + H - .1 && [0, .5, 1].every(i => [b - .58, (b + d) / 2, d].every(y => mine(Math.floor(a + (c - a) * i), Math.floor(y)))) // a wall in front hides .58 of the floor behind it
+     
+      && things.every(e => { const [p, q, s, t] = box(e); return s <= a + .1 || p >= c - .1 || t + .3 <= b || q >= d - .1 || p >= a + .3 && s <= c - .3 && q >= b + .2 && t <= d - .2; });
+    const under = list => { // a rug around these things, as wide as there is room for
+      const [a, b, c, d] = around(list);
+      for (const [i, j] of [[.9, .8], [.9, .6], [.7, .6], [.5, .4]]) {
+        const more = Math.max(0, (c - a + 2 * i) / 2.4 - (d - b + 2 * j)) / 2, wide = Math.max(0, (d - b + 2 * j) * 1.05 - (c - a + 2 * i)) / 2, now = [a - i - wide, b - j - more, c + i + wide, d + j + more + .15];
+        if (now[2] - now[0] <= 7.6 && fits(now)) return now;
+      }
+    };
+    const low = things.filter(e => /table|counter|seat/.test(role(e)));
+    if (low.some(e => role(e) !== 'seat')) {
+      const one = under(low);
+      if (one) return [one];
+      const groups = []; // too far apart for one rug: each table with its seats gets its own
+      for (const e of low) { const [a, b, c, d] = box(e), touch = groups.filter(g => g.some(o => { const [p, q, s, t] = box(o); return a <= s && c >= p && b <= t && d >= q; })); for (const g of touch) groups.splice(groups.indexOf(g), 1); groups.push([e, ...touch.flat()]); }
+      const each = groups.filter(g => g.some(e => role(e) !== 'seat')).map(under);
+      if (each.length <= 4 && each.every((p, i) => p && each.every((q, j) => i === j || p[0] >= q[2] || p[2] <= q[0] || p[1] >= q[3] || p[3] <= q[1]))) return each;
+    }
+    const cx = X0 + W / 2; // or one in the middle, between everything
+    const empty = p => fits([p[0], p[1] - .2, p[2], p[3]]) && !things.some(e => { const [a, b, c, d] = box(e); return a < p[2] && c > p[0] && b < p[3] && d > p[1]; });
+    for (let a = Math.min(6.4, W * .6); a >= 2.4; a -= .3) for (const dy of [.1, -.4, .6]) { const b = Math.min(a * .66, H - 1.4), y = Y0 + H / 2 + dy, now = [cx - a / 2, y - b / 2, cx + a / 2, y + b / 2]; if (b >= 1.3 && empty(now)) return [now]; }
+    return [];
+  }
   /** The small things for one place: [{ pic, on: 'floor' | 'wall' | 'up', x, y, w, h, flip }] in tiles, y up. */
   function details(w, r, rooms, groundAt = () => r.ground ?? '') {
     const out = [], [X0, Y0] = r.position, X1 = X0 + r.size[0] - 1, Y1 = Y0 + r.size[1] - 1;
@@ -396,7 +463,13 @@
     if (r.wall) {
       const rough = /dirt|grass|sand|mud/.test(r.ground ?? ''), kind = themeOf(r, inside.filter(e => mine(Math.floor(e.pos[0]), Math.floor(e.pos[1])))), theme = rough && kind === 'home' ? 'store' : kind, pics = theme === 'home' && r.wall === 'steel' ? WALLS.machine : WALLS[theme], first = roll(pics.length);
       const spots = []; // pieces of the back wall you can see
-      for (let x = X0; x <= X1; x++) { const e = busy.get(key(x, Y1)); if (mine(x, Y1) && !mine(x, Y1 + 1) && !ways.has(key(x, Y1)) && !(e && !e.objectTemplate?.door && (e.objectTemplate?.heightM ?? 1) > .75 && !e.objectTemplate?.forSleep)) spots.push(x); }
+      const tall = (x, y) => { const e = busy.get(key(x, y)); return e && !e.objectTemplate?.door ? e.objectTemplate?.heightM ?? 1 : 0; };
+      const corner = { ruin: ['rock-2', 'mushrooms'], machine: ['bucket'], kitchen: ['basket', 'bucket'], store: ['basket', 'bucket'], work: ['bucket', 'books'], study: ['books', 'plant-palm', 'books'], holy: ['vase', 'plant-flowers'], guard: ['bucket', 'basket'] }[theme] ?? ['plant-pot', 'plant-palm', 'vase', 'plant-flowers', 'basket'];
+      let c = roll(corner.length), left = r.size[0] * r.size[1] > 40 ? 2 : 1; // one or two, or every room has the same four pots
+      const corners = [[X0, Y1], [X1, Y1], [X0, Y0], [X1, Y0]], stood = new Set();
+      if (roll(2)) corners.reverse();
+      for (const [x, y] of corners) if (left && r.size[1] > 3 && free(x, y) && (y === Y1 ? tall(x, y - 1) < 1 : free(x, y + 1)) && roll(4)) { left--; if (y === Y1) stood.add(x); const pic = corner[c++ % corner.length], h = { 'plant-palm': 1.7, 'plant-pot': 1.25, vase: 1.05 }[pic] ?? .75; out.push({ pic, on: 'up', x: x + .5 + (x === X0 ? -.08 : .08), y: y + (y === Y1 ? .15 : .55), h, flip: x === X1 }); }
+      for (let x = X0; x <= X1; x++) { const e = busy.get(key(x, Y1)); if (!stood.has(x) && tall(x, Y1 - 1) < 1 && tall(x, Y1) < (e && roleOf(e.objectTemplate ?? { name: '' }) === 'bed' ? .3 : .75) && mine(x, Y1) && !mine(x, Y1 + 1) && !ways.has(key(x, Y1))) spots.push(x); }
       const runs = [];
       for (const x of spots) if (runs.at(-1)?.at(-1) === x - 1) runs.at(-1).push(x); else runs.push([x]);
       let i = 0;
@@ -404,24 +477,18 @@
         const many = Math.max(1, Math.floor(run.length / 2.7));
         for (let k = 0; k < many; k++) {
           const light = many > 1 && k % 3 === 1 || run.length === 1, pic = light ? theme === 'ruin' || theme === 'holy' || r.wall === 'stone' ? 'torch' : 'lamp' : pics[(first + i++) % pics.length], [a, b] = shapeOf(pic), x = run[0] + run.length * (k + .5) / many;
-          if (a <= run.length + .3) out.push({ pic, on: 'wall', x, y: Y1 + 1.92 - b / 2, w: a, h: b, light });
+          if (a <= run.length + .3) out.push({ pic, on: 'wall', row: Y1 + 1, x, y: Y1 + .97, w: a, h: b, light }); // in the middle of the wall's face
         }
       }
       const W = r.size[0], H = r.size[1], cx = X0 + W / 2, cy = Y0 + H / 2 + .3;
       if (theme === 'ruin' || rough) for (let k = 0; k < W * H / (theme === 'ruin' ? 14 : 22); k++) { const x = X0 + roll(W), y = Y0 + 1 + roll(Math.max(1, H - 1)); if (free(x, y)) out.push({ pic: rough && theme !== 'ruin' ? 'straw' : ['moss', 'pebbles', 'planks'][roll(3)], on: 'floor', x: x + .5, y: y + .5, w: 1.2, h: 1, flip: roll(2) }); }
-      else if (W >= 4 && H >= 4 && !/kitchen|store|machine/.test(theme)) { // a rug under the tables, or in the middle
-        const low = inside.filter(e => /table|counter|seat/.test(roleOf(e.objectTemplate ?? { name: '', size: [1, 1] })) && mine(Math.floor(e.pos[0]), Math.floor(e.pos[1])));
-        const box = low.length ? [Math.min(...low.map(e => e.pos[0])), Math.min(...low.map(e => e.pos[1])), Math.max(...low.map(e => e.pos[0] + e.size[0])), Math.max(...low.map(e => e.pos[1] + e.size[1]))] : null, near = box && box[2] - box[0] < W - 1.5 && box[3] - box[1] < H - 1.5;
-        const a = Math.min(6.6, W - 1.2, near ? box[2] - box[0] + 2 : Math.max(2.4, W * .5)), b = Math.min(a * .8, H - 1.6, near ? Math.max(box[3] - box[1] + 1.8, a * .5) : a * .66), pic = theme === 'work' ? 'rug-straw' : theme === 'bed' && a < 4 && roll(3) === 0 ? 'rug-fur' : a / b < 1.3 && a < 4 ? 'rug-round' : ['rug-red', 'rug-blue', 'rug-green'][roll(3)];
-        const x = near ? (box[0] + box[2]) / 2 : cx, y = near ? (box[1] + box[3]) / 2 : cy, fits = [-1, 0, 1].every(i => [-1, 0, 1].every(j => mine(Math.floor(x + i * a * .45), Math.floor(y + j * b * .45)))); // not through a wall into the next room
-        if (fits && !inside.some(e => (e.objectTemplate?.heightM ?? 1) <= .15 && !e.objectTemplate?.door)) out.push({ pic, on: 'floor', x, y, w: a, h: b });
+      else if (W >= 4 && H >= 4 && !/kitchen|store|machine/.test(theme)) {
+        const here = inside.filter(e => !e.objectTemplate?.door && mine(Math.floor(e.pos[0]), Math.floor(e.pos[1]))), color = roll(3), fur = roll(3) === 0;
+        const rug = ([a, b, c, d]) => ({ pic: theme === 'work' ? 'rug-straw' : theme === 'bed' && c - a < 4 && fur ? 'rug-fur' : (c - a) / (d - b) < 1.3 && c - a < 4 ? 'rug-round' : ['rug-red', 'rug-blue', 'rug-green'][color], on: 'floor', x: (a + c) / 2, y: (b + d) / 2, w: c - a, h: d - b });
+        if (!here.some(e => (e.objectTemplate?.heightM ?? 1) <= .15 && roleOf(e.objectTemplate) !== 'bed')) out.push(...rugs(r, here, (x, y) => mine(x, y)).map(rug));
       }
-      if (theme === 'work' || theme === 'study') { const x = X0 + 1 + roll(Math.max(1, W - 2)), y = Y0 + 1 + roll(Math.max(1, H - 2)); if (free(x, y)) out.push({ pic: theme === 'work' ? 'straw' : 'papers', on: 'floor', x: x + .5, y: y + .5, w: .9, h: .8 }); }
-      const corner = { ruin: ['rock-2', 'mushrooms'], machine: ['bucket'], kitchen: ['basket', 'bucket'], store: ['basket', 'bucket'], work: ['bucket', 'books'], study: ['books', 'plant-palm', 'books'], holy: ['vase', 'plant-flowers'], guard: ['bucket', 'basket'] }[theme] ?? ['plant-pot', 'plant-palm', 'vase', 'plant-flowers', 'basket'];
-      let c = roll(corner.length), left = W * H > 40 ? 2 : 1; // one or two, or every room has the same four pots
-      const corners = [[X0, Y1], [X1, Y1], [X0, Y0 + 1], [X1, Y0 + 1]];
-      if (roll(2)) corners.reverse();
-      for (const [x, y] of corners) if (left && H > 3 && free(x, y) && roll(4)) { left--; const pic = corner[c++ % corner.length], tall = { 'plant-palm': 1.7, 'plant-pot': 1.25, vase: 1.05 }[pic] ?? .75; out.push({ pic, on: 'up', x: x + .5 + (x === X0 ? -.08 : .08), y: y + .15, h: tall, flip: x === X1 }); }
+      const desk = theme === 'study' && inside.find(e => /table|counter/.test(roleOf(e.objectTemplate ?? { name: '' })) && mine(Math.floor(e.pos[0]), Math.floor(e.pos[1])) && free(Math.floor(e.pos[0]) + e.size[0] - 1, Math.floor(e.pos[1]) - 1));
+      if (desk) out.push({ pic: 'papers', on: 'floor', x: desk.pos[0] + desk.size[0] - .35, y: desk.pos[1] - .25, w: .75, h: .65 }); // fallen off it
       return out;
     }
     // Outside: grass and flowers where something grows, a few leaves and stones where it's paved.
@@ -440,7 +507,7 @@
     }
     return out;
   }
-  window.__rooms.details = details;
+  Object.assign(window.__rooms, { details, rugs });
 
   const decorated = new Map(); // region id: { at, list, made }
   const got = new Map(); // picture name: ready or on its way
@@ -490,7 +557,9 @@
       const img = s.textures.get(k).getSourceImage(), w = o.w ?? o.h * img.width / img.height, y = o.on === 'up' ? o.y + o.h / 2 : o.y;
       const im = d.made[i] = s.add.image(o.x * PX, s.sy(y), k).setDisplaySize(w * PX, o.h * PX).setFlipX(!!o.flip);
       o.wide = w; o.img = img;
-      im.setDepth(o.on === 'floor' ? 9.9 : o.on === 'wall' ? s.depthForY(Math.round(o.y - .5)) + .006 : s.depthForY(Math.floor(o.y)) + .002);
+      im.setDepth(o.on === 'floor' ? 9.15 : o.on === 'wall' ? s.depthForY(o.row) + .006 : s.depthForY(Math.floor(o.y)) + (o.y % 1 > .2 ? -.002 : .002)); // people's feet are at the bottom of their spot
+      // the game's shadows are at 9.6: they fall on rugs too
+      if (o.on === 'up' && !/^grass|^flowers/.test(o.pic)) { const f = shade(s).setPosition(o.x * PX, s.sy(o.y + .04)).setDisplaySize(w * PX * 1.15, Math.max(.16, w * .32) * PX).setDepth(9.55); im.once('destroy', () => f.destroy()); }
       const like = [...s.views.values()].find(n => n.sprite)?.sprite.pipeline;
       if (like && s.lit) im.setPipeline(like);
     });
