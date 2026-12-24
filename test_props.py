@@ -169,6 +169,9 @@ for kind in shapes.KINDS:
         assert (np.asarray(rough)[0] > 200).all(), "white around it"
 assert shapes.tint("Tall pine bookcase, brass handles") == shapes.tint("wood") != shapes.tint("brass") and shapes.tint("odd") == (160, 136, 110)
 tall = sprites.cut_prop(img.crop((0, 0, 600, 768)), None)
+pair = Image.new("RGB", (600, 300), "white"); d = ImageDraw.Draw(pair); [d.rectangle([x, 60, x + 160, 240], fill=(120, 70, 40)) for x in (60, 380)]
+used = lambda aspect: np.asarray(sprites.cut_prop(pair, aspect))[..., 3].any(axis=0).sum()
+assert used(None) < 200 < used(2.), "furniture that came out twice: one stays. In a bag it may be a pair"
 x0, y0, x1, y1 = tall.getchannel("A").point(lambda v: 255 * (v > 25)).getbbox()
 assert tall.size == (512, 512) and abs((x1 - x0) / (y1 - y0) - 370 / 400) < .03, "its own proportions, in a size the game doesn't stretch"
 

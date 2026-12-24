@@ -152,8 +152,11 @@ def cut_prop(img, aspect=1., scale=1., one=False, pale=False):
         raise ValueError("empty picture")
     sizes = np.bincount(lab.ravel())
     sizes[0] = 0
-    if one and (sizes > .5 * sizes.max()).sum() > 1:
-        raise ValueError("drew it twice")
+    if (sizes > .5 * sizes.max()).sum() > 1:
+        if one:
+            raise ValueError("drew it twice")
+        if not aspect:  # the last try for furniture: one is better than a pair. Boots in a bag may be two
+            sizes[np.arange(len(sizes)) != sizes.argmax()] = 0
     keep = np.isin(lab, np.flatnonzero(sizes > .03 * sizes.max()))
     alpha = ndimage.gaussian_filter(np.where(ndimage.binary_erosion(keep, iterations=2), 255., 0.), .9)
     cut = Image.fromarray(np.dstack([rgb, alpha]).astype(np.uint8))

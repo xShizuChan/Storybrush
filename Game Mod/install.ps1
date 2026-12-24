@@ -15,7 +15,7 @@ function Save-Text($file, $text) {  # complete or not at all, so a crash or a fu
   [IO.File]::Replace("$file.new", $file, [NullString]::Value)
 }
 $call = 'globalThis.__sceneLog?.($2,$4),'
-$files = 'scene-images.js', 'menu.js', 'rooms.js', 'moves.js', 'sprites.js', 'extras.js', 'looks.js', 'art.js', 'map.js', 'comfort.js', 'helper.js', 'first-person.js'
+$files = 'scene-images.js', 'menu.js', 'rooms.js', 'moves.js', 'sprites.js', 'extras.js', 'looks.js', 'art.js', 'map.js', 'comfort.js', 'helper.js', 'first-person.js', 'editor.js'
 $tag = ($files | ForEach-Object { "<script defer src=`"./$_`"></script>" }) -join ''
 
 # Both edits are undone by removing exactly what was added, so other mods' edits survive.
@@ -26,6 +26,7 @@ $js = [regex]::Replace($js, 'globalThis\.__customSheets\?\.\[[\w$]+\]\?\?', '')
 $js = [regex]::Replace($js, 'globalThis\.__propArt\?\.\([\w$]+,[\w$]+\)\?\?', '')
 $js = [regex]::Replace($js, '\$\{globalThis\.__propKey\?\.\([\w$]+,[\w$]+\)\?\?""\}', '')
 $js = [regex]::Replace($js, 'globalThis\.__artRead=[\w$]+;', '')
+$js = [regex]::Replace($js, 'globalThis\.__routine=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__art(Face|Perk)=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__artChanged=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__artUrl\?\.\([\w$]+(,1)?\)\?\?', '')
@@ -74,6 +75,8 @@ if (-not $Uninstall) {
     # Movement: after a character is placed on the screen, and when someone does something.
     @('(this\.syncCharSprite\(([\w$]+),([\w$]+),[\w$]+\))', '($1,globalThis.__charMove?.($2,$3,this))', 1),
     @('(function [\w$]+\(([\w$]+),([\w$]+),([\w$]+)\)\{var [\w$]+;)(if\(!\4\.vfx\)return;)', '$1globalThis.__charAct?.($2,$3,$4);$5', 1),
+    # The game's own AI planner for someone's day, for the Schedule window.
+    @('([\w$]+\(\(([\w$]+),([\w$]+),([\w$]+)\)=>void ([\w$]+)\(\2,\3,\{change:\4\}\)\);)', 'globalThis.__routine=$5;$1', 1),
     # Walking and doing: the game's own "walk there" and "do this", for the quest walker and the action wheel.
     @('(\{world:([\w$]+),onWalkTo:)([\w$]+)(,onTakePortal:([\w$]+)\}\),[\w$]+&&![\w$]+&&[\w$.]+\([\w$]+,\{queued:[^{}]*?onSubmit:[\w$]+=>\{[\w$]+\(!1\),([\w$]+)\(\2,[\w$]+\),([\w$]+)\([\w$]+\)\})', '$1(globalThis.__game={walk:$3,portal:$5,act:t=>{$6($2,t),$7(t)}},$3)$4', 1),
     @('(redrawSpeechBg\(([\w$]+)\)\{)(const)', '$1if(globalThis.__bubble?.($2))return;$3', 1))

@@ -546,6 +546,7 @@ PROP_NEGATIVE = ("1girl, 1boy, person, human, hand, holding, fingers, arm, anima
                  "three-quarter view, corner view, rotated, diagonal, tilted, neon colors, multiple views, multiple objects, cropped, blurry, lowres, sketch, flat color, white outline, sticker, worst quality")
 ITEM_NEGATIVE = PROP_NEGATIVE.replace("three-quarter view, corner view, rotated, diagonal, tilted, ", "close-up, out of frame, reflection, colored shadow, ")  # a sword may lie at an angle
 BOOKS = re.compile(r"book|tome|grimoire|journal|diary|ledger|codex|novel|bible|manual|page", re.I)  # anything else easily comes out lying on a spell book
+LENSES = re.compile(r"camera|lens|telescope|spyglass|binocular|projector", re.I)
 PALE = re.compile(r"\b(white|marble|porcelain|ivory|bone|linen|cotton|glass|crystal|potion|bottle|vial|flask|phial|elixir|ice|snow|paper|parchment|pearl|mirror|silver|milk|egg)", re.I)
 
 
@@ -571,9 +572,15 @@ async def post_prop(req: Request):
         kind = "statue"
     elif re.search(r"\bfountain", name, re.I):
         kind = "fountain"
+    elif re.search(r"pile\b|\bheap|\brubble|\bscree\b|\bdebris", name, re.I):
+        kind = "pile"
     elif kind not in shapes.KINDS:
         kind = "box"
+    if tent := re.search(r"\btent\b|\bte+pee|\byurt|\bwigwam", name, re.I):
+        kind = "pile"  # wide at the bottom, narrow at the top
     about, free = shapes.KINDS[kind]
+    if tent:
+        about = "tent, open entrance in the middle"
     params = {"steps": 24, "cfg_scale": 4.5, "sampler_name": "Euler a", "scheduler": "beta", "negative_prompt": SAFE_NEGATIVE + PROP_NEGATIVE}
     wish = f"({words}:1.3), " if words else ""
     if item:
@@ -586,11 +593,17 @@ async def post_prop(req: Request):
         shapes.guide(kind, wide, deep, tall, box, shapes.tint(f"{words} {look} {name}")).save(rough, "PNG")
         if kind == "box" and tall >= 1.2 and wide * deep >= 2:
             about, free = "large machine or piece of furniture standing on the floor", .85
-        if kind == "statue":  # these do look like someone
-            params["negative_prompt"] = SAFE_NEGATIVE + PROP_NEGATIVE.replace("1girl, 1boy, person, human, hand, holding, fingers, arm, animal, character, face, ", "real person, skin, ")
-        view = "" if kind == "flat" else "(straight-on front view:1.4), (symmetrical:1.2), orthographic front elevation, camera directly in front, both sides hidden, "
+        if re.search(r"shel(f|ves)\b|bookcase", name, re.I):
+            about = "open shelves without doors, flat front"
+        elif re.search(r"\bwheel|\bgear|\bcog", name, re.I):
+            about = "round, circular, seen flat from the front"
+        elif kind == "bed" and tall <= .25:
+            about = "thin bedding lying on the ground, no bed frame, no legs, pillow at the top"
+        never = PROP_NEGATIVE.replace("1girl, 1boy, person, human, hand, holding, fingers, arm, animal, character, face, ", "real person, skin, ") if kind == "statue" else PROP_NEGATIVE  # statues do look like someone
+        params["negative_prompt"] = SAFE_NEGATIVE + ("" if LENSES.search(text) else "camera, photo camera, camera lens, lens, ") + ("" if BOOKS.search(text) else "(book, tome, book cover:1.4), ") + "pair, duplicate, " + ("" if kind == "bed" and tall > .25 else "bed frame, ") + never
+        view = "" if kind in ("flat", "pile") else "(straight-on front view:1.4), orthographic front elevation, both sides hidden, one object in the middle, "  # "camera" puts a lens on everything, "symmetrical" draws a pair
         params.update(width=box[0], height=box[1], init_images=[base64.b64encode(rough.getvalue()).decode()], denoising_strength=free,
-                      prompt=f"masterpiece, best quality, no humans, still life, object focus, {style}RPG game asset, a single {name}, {wish}{look or name}, {about}, {view}"
+                      prompt=f"masterpiece, best quality, no humans, still life, object focus, {style}game asset, a single {name}, {wish}{look or name}, {about}, {view}"
                              "crisp details, rich shading, detailed materials, soft light from the top left, natural colors, isolated on plain white background, white background")
     try:
         params["prompt"] = await asyncio.to_thread(art_lora, st) + params["prompt"]

@@ -101,6 +101,14 @@ Neither is included here. Each has its own license, so please follow it.
 - Suggested answers when someone talks to you, and a Follow button when they lead the way
 - The health of enemies close to you
 
+### Fix your world
+
+![Changing the story of the world, and a person's day](images/world.jpg)
+
+- Did the AI slip something into your story that doesn't fit? Change the story behind your world while you play, in F7 > Tools > World
+- Find a word like "dragon" in every place, person, quest and note, and correct it right there
+- Plan someone's day faster (in edit mode, click a person, then Edit next to their schedule): click the place on the map, move things up and down, copy a day to someone else, fill the empty hours, or let the AI plan it. Undo is there too
+
 ### Small comforts
 
 ![Four of the menu's tabs](images/menu.jpg)

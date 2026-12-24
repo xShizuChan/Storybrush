@@ -444,7 +444,7 @@
       const groups = []; // too far apart for one rug: each table with its seats gets its own
       for (const e of low) { const [a, b, c, d] = box(e), touch = groups.filter(g => g.some(o => { const [p, q, s, t] = box(o); return a <= s && c >= p && b <= t && d >= q; })); for (const g of touch) groups.splice(groups.indexOf(g), 1); groups.push([e, ...touch.flat()]); }
       const each = groups.filter(g => g.some(e => role(e) !== 'seat')).map(under);
-      if (each.length <= 4 && each.every((p, i) => p && each.every((q, j) => i === j || p[0] >= q[2] || p[2] <= q[0] || p[1] >= q[3] || p[3] <= q[1]))) return each;
+      if (each.length <= 4 && each.every(Boolean) && each.every((p, i) => each.every((q, j) => i === j || p[0] >= q[2] || p[2] <= q[0] || p[1] >= q[3] || p[3] <= q[1]))) return each;
     }
     const cx = X0 + W / 2; // or one in the middle, between everything
     const empty = p => fits([p[0], p[1] - .2, p[2], p[3]]) && !things.some(e => { const [a, b, c, d] = box(e); return a < p[2] && c > p[0] && b < p[3] && d > p[1]; });

@@ -85,7 +85,10 @@
   }
 
   const file = (id, type) => (type === 'sprite' || type === 'item' && opt.items) && opt.props !== 'Original' ? ids[id]?.[opt.props] : undefined;
-  const changed = (id, type) => window.__artChanged?.(`${id}/${type}`);
+  const changed = async (id, type) => { // a picture the game is still loading would come in afterwards and stay, so that one goes first
+    await window.__vivScene?.spriteTexPromises?.get(id);
+    setTimeout(() => window.__artChanged?.(`${id}/${type}`));
+  };
   const picBlob = (f, d) => d instanceof Blob ? d : new Blob([d], { type: f.endsWith('.webp') ? 'image/webp' : 'image/png' });
   window.__propKey = (id, type) => { const f = file(id, type); return f && `-${f.slice(0, 8)}`; };
   window.__propArt = (id, type) => {

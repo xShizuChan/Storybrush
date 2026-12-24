@@ -7,12 +7,13 @@ TINTS = [("white|marble|porcelain|ivory|bone|linen", (214, 210, 200)), ("gold|br
          ("wood|oak|pine|plank|timber|rustic|crate|barrel|brown", (156, 112, 70)), ("green|leaf|leaves|moss|fern|plant|bush|grass", (92, 138, 74)), ("blue|crystal|quartz|glass|ice|water", (110, 158, 190)),
          ("purple|violet|amethyst", (136, 104, 170)), ("yellow|straw|hay", (206, 178, 96))]
 # What the picture is called for the checkpoint, and how far it may move away from the rough drawing.
-KINDS = {"shelf": ("one wide piece of furniture, flat front", .8), "bed": ("bed seen from the foot end, pillow at the top", .84), "round": ("round, circular", .87), "pole": ("tall and thin, upright", .87),
+KINDS = {"shelf": ("one wide piece of furniture, flat front", .8), "bed": ("bed seen from the foot end, pillow at the top", .84), "round": ("round, standing upright, seen from the side with a little of its top", .87), "pole": ("tall and thin, upright", .87),
          "tree": ("whole tree with trunk and full round crown", .87), "plant": ("small plant growing up", .87), "stall": ("wooden counter with a cloth roof", .87), "table": ("furniture", .84),
          "stairs": ("flight of steps going up, seen from the front, handrail on both sides", .8), "stairs down": ("square opening in the floor with steps leading down into the dark", .78),
          "fountain": ("stone fountain, wide low basin of water, one column in the middle with a small bowl on top", .82),
          "statue": ("carved statue standing on a low pedestal, whole statue from head to base", .87),
-         "flat": ("flat on the ground, seen from directly above, top-down view", .87), "box": ("one solid piece, flat front", .8)}
+         "pile": ("loose heap of many separate pieces, wide at the bottom, low at the sides", .87),
+         "flat": ("lying flat on the ground, no thickness, seen from directly above, top-down view", .87), "box": ("one solid piece, flat front", .8)}
 
 
 def tint(text):
@@ -25,7 +26,7 @@ def deep(kind, d, h):
     """How much of the top and of the front you see, in tiles."""
     if kind == "flat":
         return d, 0
-    if kind in ("tree", "pole", "plant", "statue"):
+    if kind in ("tree", "pole", "plant", "statue", "pile"):
         return .2, h
     return d * (.4 if kind in ("round", "fountain") else .7), h * .8  # a round top seen from too high up turns into an egg
 
@@ -34,6 +35,8 @@ def size(kind, w, d, h):
     """Width and height of the picture, for a thing w by d tiles that's h meters tall."""
     if kind in ("tree", "pole", "plant", "statue"):
         w = max(w * .9, h * {"tree": .8, "pole": .36, "plant": 1.1, "statue": .45}[kind])
+    elif kind == "round" and w * d <= 1:
+        w = min(w, .5 + .5 * h)  # as wide as the game shows it; a flat, wide picture gets filled with two of them
     a = max(.45, min(2.2, w / sum(deep(kind, d, h))))
     return w, tuple(round((900 * 900 * f) ** .5 / 64) * 64 for f in (a, 1 / a))
 
@@ -74,6 +77,12 @@ def guide(kind, w, d, h, box, c):
         for cx, cy, r in ((-.28, .38, .3), (.28, .38, .3), (0, .22, .34), (0, .42, .32), (-.16, .24, .26), (.17, .25, .26)):
             r, x, y = r * wide, W / 2 + cx * wide, y0 + cy * tall
             g.ellipse([x - r, y - r * .85, x + r, y + r * .85], fill=f(1 - .35 * cy))
+    elif kind == "pile":
+        for i in range(6):  # rows of lumps, each wider than the one above
+            y, r, half = y0 + tall * (i + .8) / 6.6, tall / 9, bw * .5 * ((i + 1) / 6) ** .7
+            for j in range(2 * i + 1):
+                x = W / 2 + (j - i) / max(1, i) * (half - r)
+                oval(x - r * 1.2, y - r, x + r * 1.2, y + r, .7 + .12 * ((i * 7 + j * 3) % 5))
     elif kind == "plant":
         for i in range(-4, 5):
             g.polygon([(W / 2 - u, y1), (W / 2 + u, y1), (W / 2 + i * bw * .12, y0 + abs(i) / 10 * tall)], fill=f(1 - .06 * abs(i)))

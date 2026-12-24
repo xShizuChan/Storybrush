@@ -1,7 +1,7 @@
 // The F7 menu. Each mod adds a tab: tab(name, () => [elements]). They're shown in a few groups, with a search box over all of them.
 (() => {
   const tabs = [];
-  const GROUPS = { '🧭 Help': ['Guide', 'Today'], '🎨 Look': ['Looks', 'Art', 'Sprites', 'Map', 'First person'], '🖼 Pictures': ['Pictures', 'Album', 'Folders'], '👥 People': ['Party', 'Monsters'], '🧰 Tools': ['Helpers', 'Tools'], '⚙ Setup': ['Setup'] };
+  const GROUPS = { '🧭 Help': ['Guide', 'Today'], '🎨 Look': ['Looks', 'Art', 'Sprites', 'Map', 'First person'], '🖼 Pictures': ['Pictures', 'Album', 'Folders'], '👥 People': ['Party', 'Monsters'], '🧰 Tools': ['Helpers', 'World', 'Tools'], '⚙ Setup': ['Setup'] };
   const groupOf = name => Object.keys(GROUPS).find(g => GROUPS[g].includes(name)) ?? '🧰 Tools';
   let panel = null, current = null, wanted = '';
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };

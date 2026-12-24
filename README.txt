@@ -119,6 +119,12 @@ Helpers    "Take me there" and "Auto" on the quest panel walk you to your quest.
            The load screen shows a picture, who, what level, where and which quest for every save.
            Shops are listed in F7 > Guide. The "Edit mode" button is hidden (T still works; F7 > Setup shows it again).
            A color and a face for each speaker in the story log, and "talk only". Technical lines are hidden.
+World      The story behind your world, which the AI reads before everything it writes. If something in it doesn't fit, change it here
+           while you play. What the AI remembers of older events can be changed too, if your save has that.
+           "Find a word everywhere" shows every place, person, quest and note with that word in it, so you can correct it.
+           The Schedule window (edit mode with T, click a person, Edit) has new buttons: pick the place on the map, move things up and
+           down, copy a day to someone else, fill the empty hours, a day or night shift, undo, or let the AI plan the day.
+           In a time, the up and down keys change it by 15 minutes, with Shift by an hour.
 Today      A recap of the day: where you were, who you talked with, and the day's pictures.
            Right-click the map to add your own pin with a note. Click a pin to change or delete it.
 First person  See the world through your own eyes (V). How wide you see, names above people, and whether you look where you walk.

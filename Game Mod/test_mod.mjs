@@ -268,6 +268,8 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   apply(arrange(hall, inn));
   const small = details(hall, inn, [inn]), rugs = small.filter(o => /^rug/.test(o.pic)), tall = new Set(full.filter(e => e.objectTemplate.heightM > 1).flatMap(cells));
   assert(rugs.length, 'the tables get a rug');
+  const tight = { ...inn, name: 'Star Chart Room', size: [4, 10] }, far = [[1, 8], [0, 4]].map(([x, y], i) => ({ type: 'object', pos: [tight.position[0] + x, tight.position[1] + y], size: [2, 1], objectTemplate: { name: `Reading table ${i}`, size: [2, 1], heightM: .8 } }));
+  assert(Array.isArray(details({ ...hall, entities: far }, tight, [tight])), 'two tables with no room for two rugs');
   for (const o of rugs) for (const { name, pos: [x, y], size: [a, b] } of full) {
     const [l, d, r, u] = [o.x - o.w / 2, o.y - o.h / 2, o.x + o.w / 2, o.y + o.h / 2];
     assert(x + a <= l + .1 || x >= r - .1 || y + b <= d || y >= u - .1 || x >= l && x + a <= r && y >= d && y + b <= u, `${name} stands on the rug or beside it, not halfway`);
@@ -279,4 +281,23 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   const plan = arrange({ regions: [camp], entities: [...tents, edge] }, camp);
   assert(plan.every(({ e, pos }) => e !== edge && pos.every(n => n >= 3 && n <= 15)), 'a camp has wavy edges: nothing moves out to them');
   console.log('rooms OK');
+}
+// The editor: every text about the world can be found, and day plans stay whole.
+{
+  Object.assign(window.__modMenu, { tab() {} });
+  (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'editor.js'), 'utf8'));
+  const { find, gaps, fill, shift } = window.__editor, slot = (start, end, location, role) => ({ start, end, location, role });
+  const inn = { name: 'Inn', description: 'A dragon sleeps below.' }, kid = npc('Tom', 'Ten-year-old', 1, { description: 'Fears the dragon' });
+  const planned = { name: 'Vale', description: 'dragon bones', plan: { npcs: [{ name: 'Tam', gender: 'Male', description: 'A ten-year-old orphan of the dragon' }, { name: 'Ned', description: 'Hunts the dragon, 40 years old' }], populations: [{ name: 'Street urchins', description: 'Homeless children, 8-12, who fear the dragon' }] } };
+  const w = { npcTemplates: { t: { name: 'Village children', description: 'children, 9 years old, playing dragon', notes: [{ text: 'dragon games' }] } }, regions: [inn, inn], entities: [kid, npc('Bram', 'Smith, 45 years old', 1, { description: 'Hunts the Dragon', memory: 'saw a dragon' })], notes: [{ label: 'x', text: 'dragon!' }], log: [{ text: 'dragon' }], unbounded: { live: { media: new Uint8Array(9) }, areas: { a: planned } } };
+  assert.deepEqual(find(w, 'dragon').map(h => [h.what, h.k, !!h.locked]), [['Note', 'text', false], ['Place: Inn', 'description', false], ['Vale', 'description', false], ['Tam', 'description', true], ['Ned', 'description', false], ['Street urchins', 'description', true], ['Tom', 'description', true], ['Bram', 'description', false], ['Bram', 'memory', false], ['Village children', 'description', true], ['Village children', 'text', true]], 'each text once, the log left out, texts about children locked');
+  const day = [slot('22:00', '06:00', 'Loft', 'sleep'), slot('08:00', '13:00', 'Hall', 'work'), slot('13:00', '24:00', 'Tavern', 'leisure')];
+  assert.deepEqual(gaps(day), [['06:00', '08:00']]); assert.deepEqual(gaps([]), [['00:00', '24:00']]); assert.deepEqual(gaps([slot('09:00', '09:00', 'x', 'work')]), [], 'the same time twice is the whole day');
+  assert.deepEqual(gaps([slot('01:00', '23:00', 'x', 'work')]), [['23:00', '01:00']], 'over midnight');
+  const full = fill({ regions: [], entities: [] }, { schedule: day }, 'Fill the gaps');
+  assert.deepEqual(full[1], slot('06:00', '08:00', 'Tavern', 'leisure')); assert.equal(full.length, 4); assert.equal(day.length, 3, 'the old plan is kept for undo');
+  for (const kind of ['Day shift', 'Night shift', 'Day off']) assert.deepEqual(gaps(fill({ regions: [], entities: [{ schedule: day }] }, {}, kind)), [], kind);
+  assert.equal(fill({ regions: [], entities: [{ schedule: day }] }, {}, 'Day shift')[2].location, 'Hall', 'someone without a plan goes where others go');
+  const moved = shift(day, 0, 1); assert.deepEqual([moved[0].start, moved[0].location, moved[1].role], ['22:00', 'Hall', 'sleep']); assert.deepEqual(shift(day, 0, -1), day, 'the first one can\'t go higher');
+  console.log('editor OK');
 }
