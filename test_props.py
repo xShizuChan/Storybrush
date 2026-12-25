@@ -224,3 +224,68 @@ FakeComfy("http://x").make(potion | {"prompt": "potion"})
 assert sent["7"]["inputs"]["denoise"] == 1 and sent["6"]["class_type"] == "EmptyLatentImage" and "10" not in sent
 backend.call = call
 print("drawing OK")
+
+# In 3D: a soft gray shadow around something dark goes, a light gray stone top with an edge stays.
+top = Image.new("RGB", (768, 768), (252, 252, 252))
+d = ImageDraw.Draw(top)
+d.rectangle((150, 250, 620, 330), fill=(190, 190, 195))
+d.rectangle((170, 331, 600, 640), fill=(60, 42, 30))
+glow = np.asarray(top).astype(float) - 70 * np.exp(-((np.arange(768)[None] - 640) / 40.) ** 2)[..., None] * (np.arange(768)[:, None, None] > 350)
+top = Image.fromarray(np.where((np.asarray(top) > 240).all(axis=2, keepdims=True), glow, np.asarray(top)).clip(0, 255).astype(np.uint8))
+a = np.asarray(sprites.cut_prop(top, None, render=True))
+assert ((np.abs(a[..., :3].astype(int) - (190, 190, 195)).max(axis=2) < 12) & (a[..., 3] > 200)).sum() > .15 * (a[..., 3] > 200).sum(), "the stone top stays"
+assert a.shape[1] / a.shape[0] < 1.35, "the shadow beside it is gone"
+
+# 3D people: twelve drawn figures become all eight directions, and back into the game's sheet. Every direction has its own color here.
+from PIL import ImageDraw
+grid = Image.new("RGB", (512, 1024), "white")
+pen = ImageDraw.Draw(grid)
+SIDES = [(200, 40, 40), (40, 160, 40), (40, 60, 200), (200, 170, 30)]  # front, left, right, back
+for i in range(12):
+    x, y = i % 3 * 170 + 85, i // 3 * 256
+    pen.ellipse([x - 40, y + 20, x + 40, y + 110], fill=SIDES[i // 3])
+    pen.rectangle([x - 28, y + 100, x + 28, y + 235], fill=SIDES[i // 3])
+page = sprites.turnaround(grid)
+assert page.size == (1536, 1536)
+sheet = np.asarray(Image.open(io.BytesIO(sprites.turned_sheet(page, page))))
+assert sheet.shape == (2048, 2048, 4)
+near = lambda px, c: (np.abs(px[..., :3].astype(int) - c).max(axis=-1) < 25) & (px[..., 3] > 200)
+share = [[near(sheet[r * 256:r * 256 + 256, :256], c).sum() for c in SIDES] for r in range(8)]
+for r, seen in enumerate([(0,), (0, 1), (1,), (1, 3), (3,), (2, 3), (2,), (0, 2)]):  # south, then clockwise: one side, or the two it's between
+    assert {k for k, n in enumerate(share[r]) if n > 1200} == set(seen), (r, share[r])
+assert all(sheet[y * 256:y * 256 + 256, x * 256:x * 256 + 256, 3].any() for y in range(8) for x in range(8)), "no empty steps"
+hair = page.copy()  # white hair on white paper: what was inside the figure before stays
+ImageDraw.Draw(hair).ellipse([100, 30, 156, 86], fill="white")
+assert np.asarray(Image.open(io.BytesIO(sprites.turned_sheet(hair, page))))[70:90, 120:136, 3].min() > 200
+print("turning OK")
+
+# A checkpoint for adult pictures never draws someone underage, not even if it's picked between two drawings of one request.
+import asyncio
+class Asked:
+    def __init__(self, **kw): self.kw = kw
+    async def body(self): return __import__("json").dumps(self.kw).encode()
+picked, drawn = ["anima.safetensors", "anima.safetensors", "NSFW-mix.safetensors"], []
+forge, comfy, was, real = backend.Forge("http://x"), backend.Comfy("http://x"), bridge.ART, backend.call
+forge.busy = comfy.busy = lambda: False
+def answer(url, body=None, timeout=0):
+    drawn.append(body)
+    shot = io.BytesIO(); grid.save(shot, "PNG")
+    return __import__("json").dumps({"images": [__import__("base64").b64encode(shot.getvalue()).decode()]})
+backend.call = answer
+forge.pick = lambda: {"sd_model_checkpoint": picked.pop(0)}
+forge.loras = lambda: {"sprite"}
+bridge.ART, lora, bridge.sprite_lora = forge, bridge.sprite_lora, lambda *a: "<lora:sprite:1>"
+try:
+    res = asyncio.run(bridge.post_sprite(Asked(look="ten-year-old, straw hat", safe=True, style="3D")))
+    assert res.status_code >= 400 and len(drawn) == 1 and not picked, "the second drawing is refused"
+    assert drawn[0]["negative_prompt"].startswith(bridge.SAFE_NEGATIVE) and "safe" not in drawn[0]
+    picked += ["anima.safetensors"] * 3; drawn.clear()
+    asyncio.run(bridge.post_sprite(Asked(look="ten-year-old, straw hat", safe=True, style="3D")))
+    assert len(drawn) >= 2 and all(d["negative_prompt"].startswith(bridge.SAFE_NEGATIVE) for d in drawn) and "<lora" not in drawn[1]["prompt"]
+    comfy.pick = lambda: ("hentai.safetensors",)
+    try:
+        comfy.draw({"safe": True, "prompt": "", "negative_prompt": ""}); raise SystemExit("ComfyUI drew it")
+    except backend.NotReady: pass
+finally:
+    backend.call, bridge.ART, bridge.sprite_lora = real, was, lora
+print("age rule OK")

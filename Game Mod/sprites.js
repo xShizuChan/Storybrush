@@ -3,16 +3,17 @@
 // Sheets are kept in the game's own data folder (forge-sprites/), so they work later without the bridge.
 (() => {
   const { young, refusal, look, full, worn, near, toast, ADULT, OFFLINE, bridge, turn, down, put } = window.__sceneImages;
-  const { el, check, options, refresh, tab } = window.__modMenu;
+  const { el, check, pick, options, refresh, tab } = window.__modMenu;
   const sheets = window.__customSheets = {};
-  const store = window.vivarium;
+  const store = window.vivarium, DEPTH = 'forge-3d-'; // how the ids of 3D sheets begin
   const DIR = 'forge-sprites/';
-  const opt = options({ onChange: true, outfits: true, everyone: false, speed: 'Easy on my PC', tidied: false });
+  const opt = options({ people: 'Pixel art', onChange: true, outfits: true, everyone: false, speed: 'Easy on my PC', tidied: false });
   // Outfit -> sheet, so changing back into old clothes doesn't need a new drawing.
-  const closet = JSON.parse(localStorage.getItem('forge-closet') || '{}');
+  const closet = JSON.parse(localStorage.getItem('forge-closet') || '{}'), hanger = (e, text, style = opt.people) => `${e.name}|${text}${style === '3D' ? '|3D' : ''}`;
   const wearing = e => look(e) + (opt.outfits && worn(e) ? `, wearing ${worn(e)}` : '');
   const isPerson = e => (e.type === 'npc' || e.type === 'player') && !e.dead;
   const own = e => e.animationId?.startsWith('forge-');
+  const oldStyle = e => own(e) && e.animationId.startsWith(DEPTH) !== (opt.people === '3D');
   const stock = e => own(e) ? e.stockSprite : e.animationId;
   const isAnimal = e => { const c = window.__spriteCatalog?.[stock(e)]; return !!c && (c.quadruped || c.body === 'animal'); };
 
@@ -36,7 +37,7 @@
     if (busy.has(e.id)) return;
     const why = reason(e, text), safe = !!why;
     if (safe && ADULT.test(text)) return say(`Not drawn: ${refusal({ ...e, npcTemplate: undefined, physicalDescription: text }, text, why)}`);
-    const before = quiet && closet[`${e.name}|${text}`];
+    const before = quiet && closet[hanger(e, text)];
     if (before && sheets[before]) return wear(e, before);
     busy.add(e.id);
     queue.push({ e, text, safe, say });
@@ -48,15 +49,15 @@
     if (working) return;
     working = true;
     for (let job; (job = queue.shift());) {
-      const { e, text, safe, say } = job;
+      const { e, text, safe, say } = job, style = opt.people, place = hanger(e, text); // as chosen now, even if that changes while it draws
       try {
-        const res = await bridge('/sprite', { look: full(e, text, '', safe), gender: e.gender, safe });
+        const res = await bridge('/sprite', { look: full(e, text, '', safe), gender: e.gender, safe, style });
         if (!res.ok) throw new Error((await res.json()).error);
-        const data = await res.arrayBuffer(), id = 'forge-' + crypto.randomUUID().slice(0, 13);
+        const data = await res.arrayBuffer(), id = (style === '3D' ? DEPTH : 'forge-') + crypto.randomUUID().slice(0, 13);
         await store.storeWrite(`${DIR}${id}.png`, data);
         register(id, data);
         wear(e, id);
-        closet[`${e.name}|${text}`] = id;
+        closet[place] = id;
         put('forge-closet', JSON.stringify(closet));
         say(`${e.name} has a new sprite`);
       } catch (err) {
@@ -80,7 +81,7 @@
   let loaded = false;
   const gone = new Set();
   const seen = new WeakMap(); // entity -> the look it had
-  const tried = new WeakSet();
+  let tried = new WeakSet();
   setInterval(() => {
     const w = window.__sceneImages.world;
     if (!w?.player) return;
@@ -97,13 +98,20 @@
       }
       if (isAnimal(e) && !own(e)) continue;
       if (before && now && now !== before && opt.onChange) draw(e, now, true);
-      else if (opt.everyone && !own(e) && !tried.has(e) && near(w, e) && now) fresh.push(e);
+      else if ((opt.everyone && !own(e) || opt.onChange && oldStyle(e)) && !tried.has(e) && !busy.has(e.id) && near(w, e) && now) fresh.push(e);
     }
     // The nearest first, one at a time, so a crowded new place doesn't keep the graphics card busy for minutes.
     const away = e => Math.hypot(e.pos[0] - w.player.pos[0], e.pos[1] - w.player.pos[1]);
-    const next = fresh.sort((a, b) => away(a) - away(b)).find(e => { const c = closet[`${e.name}|${look(e)}`]; return c && sheets[c]; }) ?? fresh[0]; // already drawn once: no need to wait
+    const next = fresh.sort((a, b) => away(a) - away(b)).find(e => sheets[closet[hanger(e, seen.get(e))]]) ?? fresh[0]; // already drawn once: no need to wait
     window.__peopleWaiting = fresh.length > 0;
-    if (next && !working && Date.now() > rest && (sheets[closet[`${next.name}|${look(next)}`]] || turn({ fast: opt.speed === 'As fast as possible' }))) { tried.add(next); draw(next, look(next), true); }
+    if (next && !working && Date.now() > rest && (sheets[closet[hanger(next, seen.get(next))]] || turn({ fast: opt.speed === 'As fast as possible' }))) {
+      tried.add(next);
+      if (oldStyle(next) && sheets[next.animationId]) { // hang it up, so it comes back with its style
+        closet[hanger(next, seen.get(next), next.animationId.startsWith(DEPTH) ? '3D' : 'Pixel art')] = next.animationId;
+        put('forge-closet', JSON.stringify(closet));
+      }
+      draw(next, seen.get(next), true);
+    }
   }, 2000);
 
   const moves = window.__moves;
@@ -113,7 +121,9 @@
     if (!w?.player) return [el('p', { textContent: 'Load or start a game first.' })];
     const away = e => Math.hypot(e.pos[0] - w.player.pos[0], e.pos[1] - w.player.pos[1]);
     return [
-      check(opt, 'onChange', "Draw a new sprite when someone's look changes"),
+      pick(opt, 'people', 'New sprites', ['Pixel art', '3D'], () => { tried = new WeakSet(); refresh(true); }),
+      el('p', { className: 'mm-dim', textContent: opt.people === '3D' ? 'Smooth figures, seen from all eight sides. They take two drawings each.' + (opt.onChange ? ' Whoever has a sprite from this mod gets a new one, one at a time.' : '') : '3D makes smooth figures that are seen from all eight sides.' }),
+      check(opt, 'onChange', "Draw a new sprite when someone's look changes", () => refresh(true)),
       check(opt, 'outfits', 'Change my sprite when I change clothes'),
       check(opt, 'everyone', 'Draw new sprites for everyone I meet'),
       el('p', { className: 'mm-dim', textContent: 'Everyone keeps the same hair, eyes and clothes in all pictures. With this one on, they walk around looking like that too.' }),

@@ -201,7 +201,8 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
 }
 // Suggested replies fit what was said.
 {
-  const node = () => ({ append() {}, replaceChildren() {}, addEventListener() {}, dataset: {}, style: {}, classList: { toggle() {} } });
+  const paper = { drawImage() {}, fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }), getImageData: () => ({ data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }) }; // every dot is drawn on
+  const node = () => ({ append() {}, replaceChildren() {}, addEventListener() {}, getContext: () => paper, dataset: {}, style: {}, classList: { toggle() {} } });
   Object.assign(globalThis, { document: { createElement: node, querySelector: () => null, querySelectorAll: () => [], body: node(), head: node(), addEventListener() {} }, innerWidth: 9, innerHeight: 9, setInterval() {} });
   Object.assign(window.__modMenu, { el: node }); window.__map = {}; window.addEventListener = () => {};
   (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'helper.js'), 'utf8'));
@@ -300,4 +301,48 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   assert.equal(fill({ regions: [], entities: [{ schedule: day }] }, {}, 'Day shift')[2].location, 'Hall', 'someone without a plan goes where others go');
   const moved = shift(day, 0, 1); assert.deepEqual([moved[0].start, moved[0].location, moved[1].role], ['22:00', 'Hall', 'sleep']); assert.deepEqual(shift(day, 0, -1), day, 'the first one can\'t go higher');
   console.log('editor OK');
+}
+// Light by shape: a ball is tilted outward everywhere, and two colors side by side are two round things.
+{
+  window.__modMenu.options = o => o;
+  (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'light.js'), 'utf8'));
+  const n = 96, pic = f => { const d = new Uint8ClampedArray(n * n * 4); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) d.set(f(x, y), (y * n + x) * 4); return window.__light.map(d, n, n, { detail: 0 }); };
+  const at = (m, x, y) => [...m.subarray((y * n + x) * 4, (y * n + x) * 4 + 3)].map(v => v - 127.5);
+  const ball = pic((x, y) => Math.hypot(x - 48, y - 48) < 40 ? [200, 90, 60, 255] : [0, 0, 0, 0]);
+  assert(at(ball, 14, 48)[0] < -50 && at(ball, 82, 48)[0] > 50 && at(ball, 48, 14)[1] > 50 && at(ball, 48, 82)[1] < -50, 'left, right, up and down');
+  assert(at(ball, 48, 48)[2] > 120 && at(ball, 30, 48)[0] < -8, 'the middle looks at you, and it curves long before the edge');
+  assert(Math.abs(at(ball, 2, 2)[0]) < 1 && at(ball, 2, 2)[2] > 126, 'nothing there: flat');
+  const pair = pic((x, y) => y > 8 && y < 88 && x > 8 && x < 88 ? x < 48 ? [220, 40, 40, 255] : [40, 60, 220, 255] : [0, 0, 0, 0]);
+  assert(at(pair, 46, 48)[0] > 5 && at(pair, 50, 48)[0] < -5, 'a dent where two colors meet');
+  assert.equal(window.__bakeName('a/b.webp', 'sprite normal'), 'a/b.r1.webp'); assert.equal(window.__bakeName('a/b.webp', 'wall'), 'a/b.webp');
+  // One frame in first person: a person and a barrel, each with its light map.
+  const image = { width: 64, height: 64 }, tex = { getSourceImage: () => image, dataSource: [{ image: 'light' }], get: () => ({ source: { image }, name: 0 }) };
+  const me = { type: 'player', pos: [0, 0], size: [1, 1] }, mo = { id: 'mo', type: 'npc', name: 'Mo', pos: [0, 5], size: [1, 1], facingDeg: 270 }, barrel = { id: 'b', type: 'object', name: 'Barrel', pos: [2, 5], size: [1, 1], objectTemplate: { name: 'Barrel', heightM: 1 } };
+  const s = { textures: { exists: () => true, get: () => tex }, views: new Map([['mo', { charTex: 'mo', charSprite: {}, container: {} }], ['b', { sprite: { texture: { key: 'barrel' } }, container: {} }]]) };
+  window.__rooms.around = () => [];
+  const { up } = window.__firstPerson.gather(s, { player: me, entities: [me, mo, barrel] }, { eye: [.5, .5, 1.5], f: [0, 1], r: [1, 0], h: 1, far: 50, over: 'mo' });
+  assert.deepEqual(up.map(u => u.map), ['light', 'light'], 'both are there, with their light maps');
+  console.log('light OK');
+}
+// New sprites: from pixels to 3D and back, everyone gets their own sprite back, without a new drawing.
+{
+  let tick, page, picked; const asked = [], kept = new Set(), S = window.__sceneImages, opt = {};
+  const smith = { id: 's', type: 'npc', name: 'Smith', gender: 'Male', physicalDescription: 'Tall man, 50 years old', pos: [1, 1], animationId: 'smith-man' }, me = { ...player, animationId: 'hero' }, w = { player: me, entities: [me, smith], gameTimeSecs: 0, regions: [] };
+  Object.assign(globalThis, { setInterval: f => { tick = f; } });
+  Object.defineProperty(S, 'world', { get: () => w });
+  Object.assign(S, { near: () => true, turn: () => true, down: async () => false, put() {}, bridge: async (_, b) => (asked.push(b.style), { ok: true, arrayBuffer: async () => new ArrayBuffer(8) }) });
+  Object.assign(window, { __spriteCatalog: { 'smith-man': {}, hero: {} }, __moves: { opt: {} }, vivarium: { storeList: async () => ['forge-old.png'], storeRead: async () => new ArrayBuffer(8), storeWrite: async f => kept.add(f), storeSize: async () => 8, storeDelete: async () => {} } });
+  Object.assign(window.__modMenu, { options: o => Object.assign(opt, o), tab: (_, f) => { page = f; }, refresh() {}, pick: (...a) => { picked = a.at(-1); } });
+  (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'sprites.js'), 'utf8'));
+  await window.__spritesReady;
+  page();
+  const run = async () => { for (let i = 0; i < 6; i++) { tick(); await new Promise(r => setTimeout(r, 2)); } };
+  Object.assign(smith, { stockSprite: 'smith-man', animationId: 'forge-old' }); // from an older version: in the save, in no list
+  await run(); assert.deepEqual([asked.length, smith.animationId], [0, 'forge-old'], 'nothing changes by itself');
+  const choose = async style => { opt.people = style; picked(); await run(); };
+  await choose('3D'); assert.deepEqual([...asked], ['3D']); assert(smith.animationId.startsWith('forge-3d-')); const smooth = smith.animationId;
+  await choose('Pixel art'); assert.equal(smith.animationId, 'forge-old');
+  await choose('3D'); assert.deepEqual([smith.animationId, asked.length], [smooth, 1], 'both hang in the closet now');
+  assert.equal(me.animationId, 'hero', 'who has no new sprite keeps the old one');
+  console.log('sprites OK');
 }

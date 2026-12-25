@@ -72,6 +72,7 @@ WHAT'S IN THE MENU (F7)
 The pages are in six groups: Help, Look, Pictures, People, Tools and Setup. The box at the top finds a setting by its name.
 
 Sprites    New walking sprites for you and people near you, drawn from their look.
+           Pick pixel art, or 3D for smooth figures that you see from all eight sides. 3D takes two drawings for each person.
            They also change by themselves when someone shapeshifts, or when you change clothes.
            Everyone keeps the same hair, eyes and clothes in all their pictures. This tab shows what they're drawn as.
            Characters move more too: they breathe, lunge when they attack, flinch when hurt, cast, jump, bow,
@@ -93,7 +94,8 @@ Looks      One-click looks: Cozy anime, Dark fantasy, Pixel retro, Clean. Or mix
            your own colors with a color picker, world filters, map styles, petals or fireflies in the air, movie bars,
            see-through panels, text size, and a faded interface. This tab works without Forge.
 Art        New pictures for things in the world, like barrels, beds and trees, and for items in your bag,
-           in three styles: Anime, Painted or Pixel art. Painted floors, walls, grass and water.
+           in four styles: Anime, Painted, 3D or Pixel art. Painted floors, walls, grass and water.
+           Light follows the real shape of things and people, so they look round and not like cards. You can turn that off.
            While this is on, the game leaves these pictures to the mod, so nothing is drawn twice.
            It also draws everyone's portraits and your perk icons. Ones the game already made are replaced
            a few at a time as you play. A portrait you picked yourself is left alone,

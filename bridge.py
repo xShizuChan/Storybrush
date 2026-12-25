@@ -407,16 +407,9 @@ def art_lora(st):
 
 
 def check_model(safe):
-    """Pictures with a child or teenager in them are never drawn with a checkpoint made for adult pictures."""
-    if not safe:
-        return
-    use = ART.pick()
-    if isinstance(use, dict):
-        name = use.get("sd_model_checkpoint") or json.loads(backend.call(ART.url + "/sdapi/v1/options", timeout=20)).get("sd_model_checkpoint") or ""
-    else:
-        name = use[0]
-    if backend.ADULT_MODEL.search(name):
-        raise backend.NotReady("Not drawn: someone here is underage and your checkpoint is made for adult pictures. Pick another one in F7, Setup")
+    """Says no before anything else is done. The engine looks again right before it draws ("safe" in what it's asked)."""
+    if safe:
+        ART.allow(ART.pick(), safe)
 
 
 SHAPES = {"Tall": 832 / 1216, "Square": 1, "Wide": 1216 / 832}
@@ -489,7 +482,7 @@ async def scene_worker():
             params.update(prompt=prompt, negative_prompt=negative, seed=-1, batch_size=1, width=width, height=height)
             print(f"[bridge] scene {sc['id']} :: {sc['text'][:80]}")
             await asyncio.to_thread(check_model, sc["safe"])
-            png = await asyncio.to_thread(ART.draw, params)
+            png = await asyncio.to_thread(ART.draw, {**params, "safe": sc["safe"]})
             name = f"scene_{sc['id']}.png"
             if sc["saved"]:
                 save_scene(sc, png)
@@ -503,12 +496,12 @@ async def scene_worker():
 
 @app.post("/sprite")
 async def post_sprite(req: Request):
-    """{"look": ..., "gender": ..., "safe": bool} -> walking sheet PNG for the game."""
+    """{"look": ..., "gender": ..., "safe": bool, "style": "3D" or nothing} -> walking sheet PNG for the game."""
     try:
         body = json.loads(await req.body())
         look = re.sub(r"<[^>]*>", "", str(body.get("look", ""))).strip()[:500]
     except Exception:
-        look = ""
+        look, body = "", {}
     if not look:
         return JSONResponse({"error": "no look to draw"}, 400)
     st = scene_settings()
@@ -518,13 +511,18 @@ async def post_sprite(req: Request):
                         "transparent background, white background, a sprite sheet of full-body pixel art characters arranged in a 3\u00d74 grid, "
                         "featuring front, side, and back views.",
               "negative_prompt": (SAFE_NEGATIVE if body.get("safe") else "nude, ") + "black background, dark background, cropped, text, watermark, blurry, different characters, effects",
-              "width": 512, "height": 1024, "steps": 30, "cfg_scale": 4.5, "sampler_name": "Euler a", "scheduler": "beta"}
+              "width": 512, "height": 1024, "steps": 30, "cfg_scale": 4.5, "sampler_name": "Euler a", "scheduler": "beta", "safe": bool(body.get("safe"))}
     try:
         await asyncio.to_thread(check_model, bool(body.get("safe")))
         lora = sprite_lora(st, await asyncio.to_thread(ART.loras))
         if not lora:
             return JSONResponse({"error": "New walking sprites need a sprite LoRA. See F7, Setup"}, 424)
         params["prompt"] = f"{lora} " + params["prompt"]
+        if body.get("style") == "3D":  # the same picture first, for who it is and how they walk, then all of it once more as a smooth figure, without the pixel LoRA
+            smooth = {**params, "width": 1536, "height": 1536, "steps": 26, "denoising_strength": .48,
+                      "prompt": f"masterpiece, best quality, {DEPTH}chibi collectible figurine, {gender}, {look}, fully clothed, full body, multiple views, turnaround, character sheet, walking, simple background, white background",
+                      "negative_prompt": params["negative_prompt"] + ", pixel art, pixelated, cast shadow, floor, lowres" + FLAT}
+            return await smooth_sprite(params, smooth, look)
         if st["sprite_hd"]:  # drawn at double size and shrunk afterwards: sharp instead of stretched. Forge only; ComfyUI draws as before
             params.update(enable_hr=True, hr_scale=2, hr_upscaler=HD_UPSCALER, denoising_strength=.3, hr_second_pass_steps=12, hr_additional_modules=["Use same choices"])
         print(f"[bridge] sprite :: {look[:80]}")
@@ -539,9 +537,27 @@ async def post_sprite(req: Request):
         return failed("sprite", e)
 
 
+async def smooth_sprite(params, smooth, look):
+    print(f"[bridge] 3D sprite :: {look[:80]}")
+    for attempt in range(3):
+        try:
+            png = await asyncio.to_thread(ART.draw, {**params, "seed": -1})
+            page = await asyncio.to_thread(sprites.turnaround, Image.open(io.BytesIO(png)))
+            rough = io.BytesIO()
+            page.convert("RGB").save(rough, "PNG")
+            png = await asyncio.to_thread(ART.draw, {**smooth, "seed": -1, "init_images": [base64.b64encode(rough.getvalue()).decode()]})
+            return Response(await asyncio.to_thread(sprites.turned_sheet, Image.open(io.BytesIO(png)), page), media_type="image/png")
+        except ValueError as e:
+            error = str(e)
+    return JSONResponse({"error": error}, 422)
+
+
+DEPTH = "3d, blender (medium), smooth stylized 3d render, rounded shapes, soft even lighting, "  # the light in the game does the rest
+FLAT = ", 2d, lineart, black outline, flat color, cel shading, sketch"
+
 # Things in the world (barrels, beds, trees), redrawn once for each kind of thing.
 PROP_STYLES = {"Anime": "anime style, clean lineart, cel shading, ", "Painted": "hand painted storybook style, soft brushwork, gentle outline, ",
-               "Pixel art": "pixel art, 16-bit game sprite, clean pixels, "}
+               "Pixel art": "pixel art, 16-bit game sprite, clean pixels, ", "3D": DEPTH.replace("rounded shapes", "clean simple shapes, real proportions")}
 PROP_NEGATIVE = ("1girl, 1boy, person, human, hand, holding, fingers, arm, animal, character, face, text, label, watermark, signature, logo, cast shadow, drop shadow, ball, floor, grass, ground, wall, room, scenery, isometric, "
                  "three-quarter view, corner view, rotated, diagonal, tilted, neon colors, multiple views, multiple objects, cropped, blurry, lowres, sketch, flat color, white outline, sticker, worst quality")
 ITEM_NEGATIVE = PROP_NEGATIVE.replace("three-quarter view, corner view, rotated, diagonal, tilted, ", "close-up, out of frame, reflection, colored shadow, ")  # a sword may lie at an angle
@@ -605,13 +621,17 @@ async def post_prop(req: Request):
         params.update(width=box[0], height=box[1], init_images=[base64.b64encode(rough.getvalue()).decode()], denoising_strength=free,
                       prompt=f"masterpiece, best quality, no humans, still life, object focus, {style}game asset, a single {name}, {wish}{look or name}, {about}, {view}"
                              "crisp details, rich shading, detailed materials, soft light from the top left, natural colors, isolated on plain white background, white background")
+    if body.get("style") == "3D":
+        params["negative_prompt"] += FLAT + ", (shadow, ambient occlusion, ground plane, studio backdrop, gradient background:1.3)"
+        if not item and kind in ("shelf", "table", "box", "bed"):
+            params["denoising_strength"] = free - (.04 if kind in ("table", "box") else .08)  # or it gets turned to show its side, and beds run off into the distance
     try:
         params["prompt"] = await asyncio.to_thread(art_lora, st) + params["prompt"]
         for attempt in range(3):
             png = await asyncio.to_thread(ART.draw, {**params, "seed": -1})
             try:
                 out = io.BytesIO()
-                (await asyncio.to_thread(sprites.cut_prop, Image.open(io.BytesIO(png)), 1 if item else None, 1, attempt < 2, bool(PALE.search(text)))).save(out, "PNG")
+                (await asyncio.to_thread(sprites.cut_prop, Image.open(io.BytesIO(png)), 1 if item else None, 1, attempt < 2, bool(PALE.search(text)), body.get("style") == "3D")).save(out, "PNG")
                 print(f"[bridge] prop :: {name}")
                 return Response(out.getvalue(), media_type="image/png")
             except ValueError as e:
@@ -712,7 +732,7 @@ async def post_art(req: Request):
         print(f"[bridge] {body['kind']} :: {text[:80]}")
         if body["kind"] in ("perk", "place"):
             params["prompt"] = await asyncio.to_thread(art_lora, st) + params["prompt"]
-        img = Image.open(io.BytesIO(await asyncio.to_thread(ART.draw, params)))
+        img = Image.open(io.BytesIO(await asyncio.to_thread(ART.draw, {**params, "safe": safe})))
         if body["kind"] in ("portrait", "animal"):
             img = await asyncio.to_thread(sprites.cut_portrait, img)
         buf = io.BytesIO()

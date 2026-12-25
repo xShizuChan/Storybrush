@@ -73,9 +73,10 @@ Neither is included here. Each has its own license, so please follow it.
 
 - Rooms that make sense: beds and shelves stand along the walls, tables in the middle with their chairs, market stalls in a row, lamps and benches around the fountain
 - Rugs, wall pictures, plants, grass and flowers make places look lived in
-- New pictures for furniture, trees, barrels and the items in your bag, in three styles: Anime, Painted or Pixel art. Everything is drawn from the same side and in its real size
+- New pictures for furniture, trees, barrels and the items in your bag, in four styles: Anime, Painted, 3D or Pixel art. Everything is drawn from the same side and in its real size
+- A 3D look without 3D models: smooth figures you see from all eight sides, and light that follows the real shape of people and things, also in first person
 - Painted floors, walls, grass and water
-- New walking sprites for you and the people near you, drawn from their look, in HD with Forge
+- New walking sprites for you and the people near you, drawn from their look, as HD pixel art or in 3D
 - Sprites change when someone shapeshifts or changes clothes
 - Characters breathe, attack, flinch, cast, jump, bow, cheer and dance
 - Don't like a picture? Click "Draw again" and say what you want instead

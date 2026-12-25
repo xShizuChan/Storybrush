@@ -73,6 +73,11 @@ class Engine:
         except TimeoutError:  # too busy to answer, loading a big model for example
             return True
 
+    def allow(self, use, safe):
+        """Pictures with a child or teenager in them are never drawn with a checkpoint made for adult pictures. Asked right before each drawing, as another one can be picked in between."""
+        if safe and ADULT_MODEL.search(self.checkpoint(use)):
+            raise NotReady("Not drawn: someone here is underage and your checkpoint is made for adult pictures. Pick another one in F7, Setup")
+
     @contextlib.contextmanager
     def turn(self):
         with self.lock:  # our own pictures are in here, so anything still running now belongs to someone else
@@ -131,11 +136,15 @@ class Forge(Engine):
     def loras(self):
         return {l["name"] for l in json.loads(call(self.url + "/sdapi/v1/loras", timeout=20))}
 
+    def checkpoint(self, use):
+        return use.get("sd_model_checkpoint") or json.loads(call(self.url + "/sdapi/v1/options", timeout=20)).get("sd_model_checkpoint") or ""
+
     def draw(self, p):
-        use = self.pick()
+        use, safe, p = self.pick(), p.get("safe"), {k: v for k, v in p.items() if k != "safe"}
         body = {**(p if use.get("forge_additional_modules") else for_tags(p)), "override_settings": use, "override_settings_restore_afterwards": True}
         try:
             with self.turn():
+                self.allow(use, safe)
                 res = json.loads(call(self.url + ("/sdapi/v1/img2img" if body.get("init_images") else "/sdapi/v1/txt2img"), body))
         except urllib.error.HTTPError:
             self.picked = None  # perhaps a file was renamed; look again next time
@@ -194,8 +203,12 @@ class Comfy(Engine):
         with self.turn():
             return self.make(p)
 
+    def checkpoint(self, use):
+        return use[0]
+
     def make(self, p):
         picked = self.pick()
+        self.allow(picked, p.get("safe"))
         if len(picked) == 1:
             p = for_tags(p)
             wf = {"1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": picked[0]}}}

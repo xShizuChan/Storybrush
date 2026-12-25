@@ -230,7 +230,7 @@
   document.body.append(pillBox);
 
   // Sharing: every drawing in one file, smaller than the originals.
-  const STYLES = ['Anime', 'Painted', 'Pixel art'];
+  const STYLES = ['Anime', 'Painted', '3D', 'Pixel art'];
   const b64 = blob => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(blob); });
   async function small(blob) {
     const img = await createImageBitmap(blob), c = el('canvas', { width: img.width, height: img.height });
@@ -290,7 +290,8 @@
   tab('Art', () => {
     const all = things(), left = todoNow(all), done = all.filter(t => !left.includes(t)), on = opt.props !== 'Original';
     return [
-      pick(opt, 'props', 'Things', ['Anime', 'Painted', 'Pixel art', 'Original'], restyle),
+      pick(opt, 'props', 'Things', [...STYLES, 'Original'], restyle),
+      check(window.__light.opt, 'relief', 'Light follows the real shape of things and people', () => toast('The light changes the next time you start the game')),
       pick(opt, 'floors', 'Floors, walls', ['Painted', 'Original'], () => toast('Floors and walls change the next time you start the game')),
       check(opt, 'noGlow', 'No glowing edges around things', glow),
       ...R.ui(),

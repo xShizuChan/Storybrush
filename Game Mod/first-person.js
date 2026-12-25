@@ -33,8 +33,12 @@
   const VS = `#version 300 es
 in vec3 p;in vec2 t;in vec4 c;uniform mat4 m;out vec2 u;out vec4 k;out vec3 w;void main(){u=t;k=c;w=p;gl_Position=m*vec4(p,1.);}`;
   const FS = `#version 300 es
-precision highp float;in vec2 u;in vec4 k;in vec3 w;uniform sampler2D s;uniform vec3 eye,amb,fog;uniform float far;uniform vec4 L[8];uniform vec3 C[8];out vec4 o;
-void main(){vec4 q=texture(s,u);if(q.a*k.a<.08)discard;vec3 l=amb;for(int i=0;i<8;i++){float d=max(0.,1.-distance(w,L[i].xyz)/max(L[i].w,.01));l+=C[i]*d*d;}
+precision highp float;in vec2 u;in vec4 k;in vec3 w;uniform sampler2D s,b;uniform vec3 eye,amb,fog;uniform float far,relief;uniform vec4 L[8];uniform vec3 C[8];out vec4 o;
+// The light map's red points along the picture's u and its green against v, so both are looked up from how the spot moves across the screen.
+vec3 unit(vec3 a){return a/max(length(a),1e-12);} // a face in one plain color has no way to go
+vec3 way(){vec3 x=dFdx(w),y=dFdy(w);vec2 p=dFdx(u),q=dFdy(u);vec3 n=cross(x,y);n*=dot(n,eye-w)<0.?-1.:1.;float d=p.x*q.y-q.x*p.y;vec3 r=unit((x*q.y-y*p.y)*sign(d)),g=-unit((y*p.x-x*q.x)*sign(d)),m=texture(b,u).xyz*2.-1.;return normalize(r*m.x*relief+g*m.y*relief+normalize(n)*max(m.z,.05));}
+void main(){vec4 q=texture(s,u);if(q.a*k.a<.08)discard;vec3 l=amb,n=relief>0.?way():vec3(0);if(relief>0.)l*=.74+.42*max(0.,dot(n,vec3(-.42,-.42,.8)));
+for(int i=0;i<8;i++){vec3 t=L[i].xyz-w;float d=max(0.,1.-length(t)/max(L[i].w,.01));l+=C[i]*d*d*(relief>0.?.35+1.1*max(0.,dot(n,normalize(t))):1.);}
 q.rgb*=k.rgb*min(l,vec3(1.45));o=vec4(mix(q.rgb,fog*q.a,smoothstep(far*.3,far,distance(w,eye))),q.a)*k.a;}`;
   const SKYV = `#version 300 es
 in vec3 p;out vec2 v;void main(){v=p.xy;gl_Position=vec4(p.xy,0.,1.);}`;
@@ -137,7 +141,8 @@ body.fx-snap #fp-tags{visibility:hidden}
 
   // Textures, each made the first time it's in sight and dropped when it hasn't been for a while.
   const seen = new Map(); let turnNo = 0;
-  function use(id, src, frame) { // src: the picture it comes from. frame: the piece of a sheet that's needed
+  function use(id, src, frame, unit = 0) { // src: the picture it comes from. frame: the piece of a sheet that's needed
+    gl.activeTexture(gl.TEXTURE0 + unit);
     let t = seen.get(id);
     if (!t || t.src !== src) {
       if (t) gl.deleteTexture(t.tex);
@@ -156,6 +161,7 @@ body.fx-snap #fp-tags{visibility:hidden}
     t.turn = turnNo;
   }
   function tidy(rest = 1800) { for (const [id, t] of seen) if (turnNo - t.turn >= rest) { gl?.deleteTexture(t.tex); seen.delete(id); } }
+  const lightMap = (s, key) => window.__light?.opt.relief && s.textures.exists(key) && s.textures.get(key).dataSource[0]?.image || null; // its light map
   const picture = (s, key) => { const i = s.textures.exists(key) && s.textures.get(key).getSourceImage(); return i?.width ? i : null; };
 
   // points: [x, y, z, u, v, shade, alpha], in order around the shape
@@ -268,7 +274,7 @@ body.fx-snap #fp-tags{visibility:hidden}
         const [rx, ry] = cam.r, tip = (v.toppled ?? 0) * Math.PI / 2, c = Math.cos(tip), n = Math.sin(tip), o = [];
         const p = (l, z, a, b) => { const q = l * c - (z - high * .36) * n, t = l * n + z * c + n * wide * .17; return [x + rx * q, y + ry * q, t, a, b]; };
         shape(o, [p(-wide / 2, high - sink, u0, v0), p(wide / 2, high - sink, u1, v0), p(wide / 2, -sink, u1, v1), p(-wide / 2, -sink, u0, v1)], lit);
-        up.push({ id, src, frame, o, e, deep, away, at: [x, y], wide, high: high - sink, ...extra });
+        up.push({ id, src, frame, map: lightMap(s, extra.sheet ?? id), o, e, deep, away, at: [x, y], wide, high: high - sink, ...extra });
       };
       const sheet = v.charTex && s.textures.exists(v.charTex) ? s.textures.get(v.charTex) : null;
       if (sheet) {
@@ -276,7 +282,7 @@ body.fx-snap #fp-tags{visibility:hidden}
         const f = row(e.facingDeg ?? (e.type === 'object' ? [270, 180, 90, 0][(e.rot ?? 0) % 4] : 270), Math.atan2(dy, dx) / RAD) * 8 + step, frame = sheet.get(f);
         const high = (m?.displayHeight ?? 56) * k, wide = (m?.displayWidth ?? 56) * k;
         lying(flat, 'shadow', shadow(), null, x, y, wide * .42, wide * .3);
-        stand(`${v.charTex}|${f}`, frame.source.image, frame, wide, high, high * .14, [0, 0, 1, 1], { head: high * .74 });
+        stand(`${v.charTex}|${f}`, frame.source.image, frame, wide, high, high * .14, [0, 0, 1, 1], { head: high * .74, sheet: v.charTex, soft: .55 });
         continue;
       }
       const src = v.sprite?.visible !== false && v.sprite && picture(s, v.sprite.texture.key);
@@ -292,7 +298,7 @@ body.fx-snap #fp-tags{visibility:hidden}
         const ei = dx * fy - dy * fx, ej = -dx * fx - dy * fy, edgeOn = ([p, q]) => p[2] === q[2] && (p[0] === q[0] && p[1] !== q[1] ? Math.abs(ei - p[0] * w) : p[1] === q[1] && Math.abs(p[1]) > .5 ? Math.abs(ej - p[1] * d) : 9) < away * .07; // a side seen edge-on is only a dark line
         for (const q of away < 7 ? t.box : t.plain) if (q[2][2] === q[0][2] || !edgeOn(q)) shape(o, q.map(([i, j, z, u, v, k]) => [x - fy * i * w + fx * j * d, y + fx * i * w + fy * j * d, z * top, u, v, k]), lit);
         lying(flat, 'shadow', shadow(), null, x, y, e.size[0] * small * 1.35, e.size[1] * small * 1.35);
-        up.push({ id: key, src, o, e, deep, away, at: [x, y], wide: Math.max(w, d) * 2, high: top, head: top });
+        up.push({ id: key, src, map: lightMap(s, key), o, e, deep, away, at: [x, y], wide: Math.max(w, d) * 2, high: top, head: top });
         continue;
       }
       // Round and thin things look the same from every side, so they turn with you.
@@ -390,13 +396,14 @@ body.fx-snap #fp-tags{visibility:hidden}
     overlay(0);
     gl.enable(gl.BLEND); gl.useProgram(main.p);
     gl.uniformMatrix4fv(main.at.m, false, cam.m); gl.uniform3fv(main.at.eye, cam.eye); gl.uniform3fv(main.at.fog, low); gl.uniform1f(main.at.far, cam.far);
+    gl.uniform1i(main.at.s, 0); gl.uniform1i(main.at.b, 1);
     gl.uniform3fv(main.at.amb, mix(mix([1, 1, 1], [1, .9, .8], dusk * .6), [.47, .52, .74], night));
     const high = w.gridSize[1], lamps = [...s.entityLights?.values() ?? []].map(({ light: l }) => ({ l, x: l.x / PX, y: high - l.y / PX })).map(l => ({ ...l, d: Math.hypot(l.x - cam.eye[0], l.y - cam.eye[1]) })).sort((a, b) => a.d - b.d).slice(0, 8);
     const L = new Float32Array(32), C = new Float32Array(24), glow = .5 + 2.7 * night; // ponytail: lamps shine through walls; a shadow map if anyone minds
     lamps.forEach(({ l, x, y }, i) => { L.set([x, y, 1.2, l.radius / PX], i * 4); C.set([l.color.r, l.color.g, l.color.b].map(v => v * l.intensity * glow), i * 3); });
     gl.uniform4fv(main.at.L, L); gl.uniform3fv(main.at.C, C);
 
-    const run = (list, buffer) => { bind(buffer, true); for (const b of list) { const src = typeof b.src === 'function' ? b.src() : b.src; if (!src) continue; use(b.id, src, b.frame); gl.drawArrays(gl.TRIANGLES, b.from, b.count); } };
+    const run = (list, buffer) => { bind(buffer, true); for (const b of list) { const src = typeof b.src === 'function' ? b.src() : b.src; if (!src) continue; if (b.map) use(`${b.id} light`, b.map, b.frame, 1); use(b.id, src, b.frame); gl.uniform1f(main.at.relief, b.map ? b.soft ?? 1 : 0); gl.drawArrays(gl.TRIANGLES, b.from, b.count); } };
     run(built.floors, still);
     const solid = [...decor, ...up.filter(i => i.o)].sort((a, b) => b.deep - a.deep), drawn = [...flat, ...solid], all = [];
     for (const i of drawn) { i.from = all.length / 9; i.count = i.o.length / 9; for (const n of i.o) all.push(n); }
@@ -526,7 +533,7 @@ body.fx-snap #fp-tags{visibility:hidden}
   window.addEventListener('keyup', e => held.delete(e.code), true);
   window.addEventListener('blur', () => held.clear());
 
-  window.__firstPerson = { toggle, row, edges, crosses, fold, get on() { return on; }, get turn() { return yaw / RAD - 90; } };
+  window.__firstPerson = { toggle, row, edges, crosses, fold, gather, get on() { return on; }, get turn() { return yaw / RAD - 90; } };
   tab('First person', () => [
     el('p', { textContent: 'See the world through your own eyes. Everything works as it does from above: walk, talk, click people and things, or type what you do.' }),
     el('div', { className: 'mm-row' }, el('button', { textContent: on ? 'Back to the normal view' : '👁 Look through your own eyes', onclick: () => { menu(); toggle(); } })),

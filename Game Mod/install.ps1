@@ -15,7 +15,7 @@ function Save-Text($file, $text) {  # complete or not at all, so a crash or a fu
   [IO.File]::Replace("$file.new", $file, [NullString]::Value)
 }
 $call = 'globalThis.__sceneLog?.($2,$4),'
-$files = 'scene-images.js', 'menu.js', 'rooms.js', 'moves.js', 'sprites.js', 'extras.js', 'looks.js', 'art.js', 'map.js', 'comfort.js', 'helper.js', 'first-person.js', 'editor.js'
+$files = 'scene-images.js', 'menu.js', 'rooms.js', 'moves.js', 'light.js', 'sprites.js', 'extras.js', 'looks.js', 'art.js', 'map.js', 'comfort.js', 'helper.js', 'first-person.js', 'editor.js'
 $tag = ($files | ForEach-Object { "<script defer src=`"./$_`"></script>" }) -join ''
 
 # Both edits are undone by removing exactly what was added, so other mods' edits survive.
@@ -27,6 +27,8 @@ $js = [regex]::Replace($js, 'globalThis\.__propArt\?\.\([\w$]+,[\w$]+\)\?\?', ''
 $js = [regex]::Replace($js, '\$\{globalThis\.__propKey\?\.\([\w$]+,[\w$]+\)\?\?""\}', '')
 $js = [regex]::Replace($js, 'globalThis\.__artRead=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__routine=[\w$]+;', '')
+$js = [regex]::Replace($js, '[\w$]+=globalThis\.__bakeName\?\.\([\w$]+,[\w$]+\)\?\?[\w$]+;', '')
+$js = [regex]::Replace($js, '\{const z=(await )?globalThis\.__relief\?\.\([\w$,]+\);if\(z!==void 0\)return z\}', '')
 $js = [regex]::Replace($js, 'globalThis\.__art(Face|Perk)=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__artChanged=[\w$]+;', '')
 $js = [regex]::Replace($js, 'globalThis\.__artUrl\?\.\([\w$]+(,1)?\)\?\?', '')
@@ -72,6 +74,10 @@ if (-not $Uninstall) {
     @('(const [\w$]+=)([\w$]+\([\w$]+\);if\([\w$]+\.length!==0\)\{[\w$]+\.font=`)', '$1globalThis.__mapFinds=$2', 1),
     @('(\.strokeStyle="#ffffff",[\w$]+\.stroke\(\)\})(\}const [\w$]+=[\w$]+\(\),[\w$]+=1\.22)', '$1globalThis.__mapDraw?.();$2', 1),
     @('(\.map\(async\(\{key:([\w$]+),url:([\w$]+),capFrac:[\w$]+\}\)=>\{)(try\{)', '$1$3=globalThis.__artWall?.($2)??$3;$4', 1),
+    # Light maps: the mod makes them from the shape of the picture. Saved ones have a name of their own.
+    @('(async function [\w$]+\(([\w$]+),([\w$]+),[\w$]+\)\{)(try\{const [\w$]+=await [\w$]+\(`\$\{\3\}: cache read`)', '$1$2=globalThis.__bakeName?.($2,$3)??$2;$4', 1),
+    @('(function [\w$]+\(([\w$]+)\)\{)(const ([\w$]+)=\2\.width,([\w$]+)=\2\.height,\{ctx:[\w$]+,d:[\w$]+\}=[\w$]+\(\2\),\{height:)', '$1{const z=globalThis.__relief?.($2);if(z!==void 0)return z}$3', 1),
+    @('(async function [\w$]+\(([\w$]+),([\w$]+),([\w$]+),([\w$]+)\)\{)(const ([\w$]+)=\2\.width,([\w$]+)=\2\.height,\{ctx:[\w$]+,d:[\w$]+\}=[\w$]+\(\2\);[\w$]+\.fillStyle="rgb\(128, 128, 255\)")', '$1{const z=await globalThis.__relief?.($2,$3,$4,$5);if(z!==void 0)return z}$6', 1),
     # Movement: after a character is placed on the screen, and when someone does something.
     @('(this\.syncCharSprite\(([\w$]+),([\w$]+),[\w$]+\))', '($1,globalThis.__charMove?.($2,$3,this))', 1),
     @('(function [\w$]+\(([\w$]+),([\w$]+),([\w$]+)\)\{var [\w$]+;)(if\(!\4\.vfx\)return;)', '$1globalThis.__charAct?.($2,$3,$4);$5', 1),
