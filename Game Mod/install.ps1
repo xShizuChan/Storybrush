@@ -143,6 +143,8 @@ if (-not $Uninstall) {
     tell       = "function $v\($v,$v,$v,$v=\{\}\)\{\(\5\.always\|\|!\5\.actor"
     inRange    = "function $v\($v,$v,$v,$v\)\{const\{off:$v,size:$v\}=[\w$]+\(\2,\3\),$v=\[\3\.pos\[0\]\+\6\[0\],[^;]*;if\([^;]*>\5\)return!1"
     aware      = "function $v\($v,$v\)\{const $v=[\w$]+\(\2\)\.awareness\.get\(\3\.id\);return!!\4&&\4\.notice>=1&&\2\.activeRealSecs-"
+    path       = "function $v\($v,$v,$v,$v,$v=\{\}\)\{const [\w$]+=\5\?\[Math\.round\(\3\[0\]\)"
+    sneaking   = "function $v\($v\)\{return [\w$]+\(\2\)\.sneaking\}"
     attributes = "function $v\($v\)\{const $v=[\w$]+\(\2\)\.attributes,$v=\{\.\.\.\2\.progress\.attributes\}"
     status     = "function $v\($v,$v,$v,$v\)\{var [\w$]+;const $v=\{id:[\w$]+\(`"se`"\)"
     ai         = "function $v\(\)\{return [\w$]+\([\w$]+\(\)\.textService\)\}"

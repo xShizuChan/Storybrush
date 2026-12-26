@@ -125,8 +125,11 @@ Helpers    "Take me there" and "Auto" on the quest panel walk you to your quest.
 Fights     Weapon, armor, attributes and level decide a fight, with dice for both sides, and you see each hit right away. It costs no AI turns.
            Click an enemy or press X. You keep hitting until it's over, and walking away gets you out. Anything you type in your own
            words still goes to the game master, and so does trouble with someone peaceful.
-           Your health grows with your level and strength. Enemies carry coins and sometimes better gear. Friends fight with you:
-           they can be knocked down, but these blows never kill them. Wounds heal slowly while it's quiet.
+           Your health grows with your level and strength. Enemies carry coins and sometimes better gear. Wounds heal slowly
+           while it's quiet.
+           Your party no longer asks for permission. Click the button with their mode in the fight bar, or use F7 > Fights, to change it:
+           Defend us (they fight whoever comes for you, until it's over), Attack first (they go for every enemy they see, unless you
+           sneak) or Stay back. They can be knocked down, but these blows never kill them. Little children always stay back.
            A bar shows your enemy, your skills and what you can heal with. A window opens at each new level.
            Turn "Real fights" off and the AI decides everything, like in the plain game.
            Extra AI is here too, all off: the story of how a fight went, names for rare finds, skill names that fit your world,

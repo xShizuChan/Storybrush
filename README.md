@@ -107,7 +107,8 @@ Neither is included here. Each has its own license, so please follow it.
 - Your weapon, armor, attributes and level decide a fight now, with dice for both sides. Click an enemy or press X, and you see every hit right away
 - Blows cost no AI turns. Whatever you type in your own words still goes to the game master
 - Beaten enemies give experience and carry coins and better gear, up to legendary finds with a power of their own
-- Friends fight at your side, wounds heal while it's quiet, and Z uses something that heals
+- Your party no longer asks for permission. They walk up to whoever attacks you and keep fighting until it's over. You can also tell them to attack first or to stay back
+- Wounds heal while it's quiet, and Z uses something that heals
 - A window at each new level shows what got better and where to put your points
 
 ### Classes and skills

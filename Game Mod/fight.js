@@ -73,12 +73,20 @@
     return { ...spec, attribute, name: q === 'uncommon' ? `${pick(FIRST[attribute])} ${name}` : q === 'rare' ? `${pick(FIRST[attribute])} ${name} of the ${who}` : `The ${who} ${q === 'epic' ? 'Lord' : 'King'}'s ${name}`,
       description: `${q === 'uncommon' ? 'Better made than most.' : q === 'rare' ? 'Few have one like it.' : 'People tell stories about this one.'} Taken from a ${who.toLowerCase()}.` };
   }
-  window.__fightRules = { weapon, armor, blow, yourHealth, foeHealth, foeHit, foeXp, quality, find, KINDS };
+  // What the people who travel with you do when there are enemies, and how the AI hears about it. The game itself only tells it that they "may help", so they keep asking.
+  const PARTY = {
+    'Defend us': 'Party members never ask for permission to fight. When hostiles threaten the party, they defend themselves, each other and the player at once, and they keep fighting until it is over instead of waiting for a word after every blow',
+    'Attack first': 'Party members never ask for permission to fight. They go for hostiles on sight, unless the player is sneaking, and they keep fighting until it is over instead of waiting for a word after every blow',
+    'Stay back': 'The player told the party to stay out of fights. They keep back from hostiles and do not offer or ask to fight',
+  };
+  // Little children who travel with you stay out of fights, and nobody aims at them.
+  const LITTLE = /\b(?:child(?:like)?|kid|toddler|infant|baby|urchin|little (?:girl|boy)|(?:[1-9]|1[0-2]|five|six|seven|eight|nine|ten|eleven|twelve)[\s-]*(?:years?|yrs?|summers?|winters?)[\s-]*old|aged? (?:[1-9]|1[0-2]|five|six|seven|eight|nine|ten|eleven|twelve))\b/i;
+  window.__fightRules = { PARTY, LITTLE, weapon, armor, blow, yourHealth, foeHealth, foeHit, foeXp, quality, find, KINDS };
   if (!window.__modMenu?.sheet) return; // the test only needs what's above
 
   // ---- In the game ----
-  const S = window.__sceneImages, { el, check, options, tab, sheet, keyOf } = window.__modMenu, { toast, guard } = S;
-  const opt = options({ fights: true, fightBack: true, fightClick: true, fightRest: true, fightLoot: true, levelWindow: true, fightBar: true, aiFight: false, aiLoot: false, fightTold: false });
+  const S = window.__sceneImages, { el, check, pick, options, tab, sheet, keyOf } = window.__modMenu, { toast, guard } = S;
+  const opt = options({ fights: true, fightBack: true, fightClick: true, fightRest: true, fightLoot: true, levelWindow: true, fightBar: true, aiFight: false, aiLoot: false, fightTold: false, party: 'Defend us' });
   const world = () => window.__play?.world?.player && document.querySelector('.game-root') ? window.__play.world : null;
   const R = () => window.__rpg, on = w => !!(opt.fights && R() && w?.player && !w.godMode);
   const souls = new WeakMap(), soul = e => { let s = souls.get(e); if (!s) souls.set(e, s = { next: 0, stun: 0, shield: 0, quick: 0, strong: 0 }); return s; };
@@ -147,7 +155,7 @@
     document.body.append(s); setTimeout(() => s.remove(), 1000);
   }
   function begin(w, foe) {
-    fight ??= { w, at: w.activeRealSecs, foes: new Map(), dealt: 0, taken: 0, blows: 0, xp: 0, beaten: [] };
+    fight ??= { w, at: w.activeRealSecs, foes: new Map(), dealt: 0, taken: 0, blows: 0, xp: 0, beaten: [], helped: new Set() };
     if (foe && !fight.foes.has(foe)) fight.foes.set(foe, true);
     fight.last = w.activeRealSecs;
     if (!opt.fightTold) { opt.fightTold = true; toast(`Fights run by themselves now. ${keyOf('x')} attacks, and moving away gets you out. Change it in F7 > Adventure.`); }
@@ -229,7 +237,7 @@
     fight = null; aim = null;
     if (!f.blows && !f.beaten.length) return;
     const list = [...new Set(f.beaten.map(n => n.replace(/\s*\d+$/, '')))].map(n => { const c = f.beaten.filter(b => b.replace(/\s*\d+$/, '') === n).length; return c > 1 ? `${c} × ${n}` : n; }).join(', ');
-    const facts = `${list ? `Beaten: ${list}` : 'Nobody was beaten'}. You dealt ${Math.round(f.dealt)} damage and took ${Math.round(f.taken)}${f.xp ? `. +${f.xp} XP` : ''}`;
+    const facts = `${list ? `Beaten: ${list}` : 'Nobody was beaten'}. You dealt ${Math.round(f.dealt)} damage and took ${Math.round(f.taken)}${f.helped.size ? `. Helped by ${[...f.helped].join(' and ')}` : ''}${f.xp ? `. +${f.xp} XP` : ''}`;
     R().say(w, 'mechanic', `⚔ The fight is over. ${facts}.`);
     R().tell(w, 'action', `${w.player.name} was in a fight. ${facts.replace(/You dealt/, `${w.player.name} dealt`)}. The game worked out every blow; it's over now`, { always: true, actors: [w.player.name] });
     if (opt.aiFight) story(`You tell a story game. World: ${String(w.worldBackground).slice(0, 500)}\n${w.player.name} (${String(w.player.physicalDescription ?? '').slice(0, 200)}) just had a fight in ${S.place?.(w)?.name ?? 'the area'}. ${facts} Weapon: ${armOf(w.player).t?.name ?? 'bare hands'}. ${w.player.hp < w.player.maxHp / 3 ? 'It was very close.' : f.taken < 10 ? 'It was easy.' : ''}\nTell how it went in at most two vivid sentences, second person, no gore, no numbers, nothing that isn't in these facts.\nReturn ONLY JSON: {"text":"..."}`)
@@ -262,6 +270,38 @@
   }
   const moving = () => { const d = window.__play?.moveDir; return !!d && (d[0] !== 0 || d[1] !== 0); };
 
+  // ---- Your party ----
+  const little = e => soul(e).little ??= !!S.isYoung?.(e) && LITTLE.test(`${e.name} ${e.description ?? ''} ${e.physicalDescription ?? ''}`);
+  const fighters = w => opt.party === 'Stay back' ? [] : (w.followers ?? []).filter(e => !e.dead && e.pos && away(e, w.player) < 17 && !little(e));
+  /** One of your party picks an enemy, walks up to it and strikes. They stay around you: nobody runs after an enemy who is far away. */
+  function help(w, f, up, foes, now) {
+    const z = soul(f), x = stats(w, f), reach = Math.max(1.5, x.reach);
+    if (z.down > now || has(f, 'unconscious')) return;
+    const first = opt.party === 'Attack first' && !R().sneaking(w), can = foes.filter(e => !e.dead && away(e, w.player) < (first ? 14 : 11) && (up.includes(e) || e === aim?.foe || e === z.foe && !has(e, 'unconscious') || first && !has(e, 'unconscious') && R().inRange(w, f, e, 9)));
+    const foe = can.includes(z.foe) ? z.foe : can.sort((a, b) => away(a, f) - away(b, f))[0];
+    z.foe = foe;
+    if (!foe) { z.next = Math.max(z.next, now + .4); return; }
+    f.activity = null;
+    if (R().inRange(w, f, foe, reach)) {
+      if (f.walk?.owner === 'follow') f.walk = undefined;
+      f.wanderNextAt = now + 2; f.repathAfter = now + 1; // or the game walks them back to you
+      if (now < z.next) return;
+      z.next = now + x.secs;
+      swing(w, f, foe);
+      fight?.helped.add(f.name);
+    } else if (now >= (z.path ?? 0) && !f.actionQueue?.length && !f.attachment && !has(f, 'rooted')) {
+      z.path = now + .6; z.next = Math.max(z.next, now + .3);
+      const cells = R().path(w, f.pos, foe.pos.map(Math.round), f, { nearest: true });
+      if (cells?.length) f.walk = { cells, owner: 'follow', reason: `to fight ${foe.name}`, plannedAt: now };
+    }
+  }
+  function nextParty() {
+    const all = Object.keys(PARTY);
+    opt.party = all[(all.indexOf(opt.party) + 1) % all.length];
+    toast({ 'Defend us': 'Your party fights whoever comes for you', 'Attack first': 'Your party goes for every enemy they see', 'Stay back': 'Your party stays out of fights' }[opt.party]);
+    draw();
+  }
+
   // ---- Every tenth of a second of game time ----
   let last = 0, ofWorld = null, rested = 0;
   function step(w) {
@@ -277,7 +317,7 @@
     }
     const mine = stats(w, me);
     fit(w, me, mine.health);
-    const foes = near(w), friends = (w.followers ?? []).filter(e => !e.dead && e.pos && away(e, me) < 9), up = foes.filter(f => sees(w, f));
+    const foes = near(w), friends = fighters(w), up = foes.filter(f => sees(w, f));
     for (const f of [...foes, ...friends]) fit(w, f, stats(w, f).health);
     if (fight) for (const f of fight.foes.keys()) if (f.dead && !f.sbPaid) won(w, f); // the story may have finished someone off
     if (up.length) begin(w, up[0]);
@@ -311,13 +351,7 @@
       if (me.dead) return;
     }
     // Your friends
-    for (const f of friends) {
-      const z = soul(f), x = stats(w, f), foe = z.down > now ? null : up.find(e => !e.dead && R().inRange(w, f, e, Math.max(2.5, x.reach)));
-      if (!foe) { z.next = Math.max(z.next, now + .4); continue; }
-      if (now < z.next) continue;
-      z.next = now + x.secs;
-      swing(w, f, foe);
-    }
+    for (const f of friends) help(w, f, up, foes, now);
     rest(w, me, up.length);
   }
   /** Wounds close slowly when it's quiet: a night's sleep heals all of it. */
@@ -351,7 +385,8 @@
   // ---- What the AI is told ----
   const before = window.__prompt;
   window.__prompt = (path, text) => {
-    const said = before?.(path, text) ?? text;
+    let said = before?.(path, text) ?? text;
+    if (/\/party\.txt$/.test(path) && world()) said = `${said.trimEnd()}\n- ${PARTY[opt.party] ?? PARTY['Defend us']}`;
     if (!on(world())) return said === text ? undefined : said;
     if (/combat\.txt$/.test(path)) return `${said.trimEnd().replace(/Direct nearby hostiles to accost\/attack unless context implies otherwise/, 'Hostiles close in by themselves')}\n- **The game itself works out every ordinary blow** between the player, their followers and hostiles: hits, damage, death, experience and loot. Never call hp_delta, xp_gain, spawn_item or destroy_entity for an ordinary attack or kill, and don't describe one as if it landed. Use hp_delta only for something special that the player describes in words (a trap, a thrown lamp, a fall). Give hostiles things blows can't say: threats, calls for help, tricks, surrender`;
     if (/header_health\.txt$/.test(path)) return said.replace('HP runs 0-100, so scale to the injury', 'Everyone has their own maximum, shown as HP now/maximum: a light wound is about 10% of it, a grave one half');
@@ -443,7 +478,7 @@
     bar.hidden = !foes.length && !gone.length || !!document.querySelector('.modal,dialog[open],.fx-full');
     if (bar.hidden) return;
     const foe = aim?.foe ?? foes[0], drink = cures(w.player), count = drink.reduce((n, i) => n + i.count, 0), skills = foes.length ? window.__class?.ready(w) ?? [] : [];
-    const key = JSON.stringify([foe?.id, foe && Math.round(foe.hp), !!aim, count, skills.map(s => [s.id, Math.ceil(s.wait)]), gone.length]);
+    const key = JSON.stringify([foe?.id, foe && Math.round(foe.hp), !!aim, count, skills.map(s => [s.id, Math.ceil(s.wait)]), gone.length, opt.party, w.followers?.length]);
     if (key === drawn && bar.firstChild) return;
     drawn = key;
     if (!foes.length) return bar.replaceChildren(el('button', { className: 'primary', textContent: `💰 Take what they carried (${gone.reduce((n, e) => n + (e.inventory?.length ?? 0) + (e.money > 0 ? 1 : 0), 0)})`, onclick: takeAll }));
@@ -451,7 +486,8 @@
     bar.replaceChildren(el('div', { className: `ff-foe ${gap > 2 ? 'hard' : gap < -1 ? 'easy' : ''}` }, el('b', { textContent: foe.name }), el('small', { textContent: `Level ${levelOf(w, foe)}${boss(foe) ? ' · strong' : ''}` }), el('i', {}, el('u', { style: `width:${clamp(foe.hp / foe.maxHp * 100, 0, 100)}%` }), el('span', { textContent: `${Math.ceil(foe.hp)} / ${foe.maxHp}` }))),
       el('button', { className: aim ? 'ff-on' : 'primary', title: 'Or click an enemy', onclick: () => { aim ? stop() : attack(foe); draw(); } }, aim ? '✋ Stop ' : '⚔ Attack ', el('kbd', { textContent: keyOf('x') })),
       ...skills.map(s => el('button', { className: 'small', title: s.text, disabled: s.wait > 0, onclick: () => { window.__class.use(world(), s.id, aim?.foe); draw(); } }, s.name, s.wait > 0 ? el('small', { textContent: ` ${Math.ceil(s.wait)}s` }) : null)),
-      count ? el('button', { className: 'small', title: drink[0].template.name, onclick: heal }, `🧪 ${count} `, el('kbd', { textContent: keyOf('z') })) : '');
+      count ? el('button', { className: 'small', title: drink[0].template.name, onclick: heal }, `🧪 ${count} `, el('kbd', { textContent: keyOf('z') })) : '',
+      w.followers?.length ? el('button', { className: 'small', title: 'What your party does. Click to change it.', onclick: nextParty }, `👥 ${opt.party}`) : '');
   }
 
   // ---- The level-up window ----
@@ -491,6 +527,7 @@
       check(opt, 'fights', 'Real fights'), el('p', { className: 'mm-dim', textContent: 'Weapons, armor and levels count, and everyone rolls dice. Blows cost no AI. Anything you type in your own words still goes to the game master. Off: the AI decides everything, like in the plain game.' }),
       check(opt, 'fightClick', 'Click an enemy to attack it'), check(opt, 'fightBack', 'Hit back by myself when I stand still'), check(opt, 'fightBar', 'Bar with enemy, skills and healing'),
       check(opt, 'fightLoot', 'Beaten enemies carry coins and better gear'), check(opt, 'fightRest', 'Wounds heal slowly when it is quiet (a night heals all)'), check(opt, 'levelWindow', 'Window when I reach a new level'),
+      el('h3', { textContent: 'Your party' }), pick(opt, 'party', 'When there are enemies', Object.keys(PARTY), draw), el('p', { className: 'mm-dim', textContent: 'Nobody asks for permission to fight anymore. Defend us: they fight whoever comes for you. Attack first: they go for every enemy they see, unless you sneak. Stay back: they keep out of it, and nobody hits them. Little children always stay back.' }),
       ...x ? [el('h3', { textContent: 'You in a fight' }), line('Health', `${Math.ceil(w.player.hp)} / ${w.player.maxHp}`), line(x.arm.t?.name ?? 'Bare hands', `${Math.round(x.hit)} damage every ${x.secs.toFixed(1)} s`), line('Armor', `${Math.round(x.armor)} (${Math.round(100 - 100 * (55 + 5 * x.level) / (55 + 5 * x.level + x.armor))}% less damage from an equal)`), line('To hit an equal', `${Math.round(clamp(74 + x.sharp, 20, 96))}%`), line('Critical', `${Math.round(x.crit)}%`), line('Dodge', `${x.dodge >= 0 ? '+' : ''}${Math.round(x.dodge)}%`),
         el('div', { className: 'mm-row' }, el('button', { className: 'small', textContent: `Attributes and skills${w.progress.attributePoints || points(w) > 0 ? ' (points to spend)' : ''}`, onclick: () => levelUp(w) }))] : [],
       el('h3', { textContent: 'Extra AI' }), el('p', { className: 'mm-dim', textContent: 'Nicer, but each one uses AI turns, which can cost points. All off unless you want them.' }),
