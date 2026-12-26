@@ -102,6 +102,52 @@ Neither is included here. Each has its own license, so please follow it.
 - Suggested answers when someone talks to you, and a Follow button when they lead the way
 - The health of enemies close to you
 
+### Fights that count
+
+- Your weapon, armor, attributes and level decide a fight now, with dice for both sides. Click an enemy or press X, and you see every hit right away
+- Blows cost no AI turns. Whatever you type in your own words still goes to the game master
+- Beaten enemies give experience and carry coins and better gear, up to legendary finds with a power of their own
+- Friends fight at your side, wounds heal while it's quiet, and Z uses something that heals
+- A window at each new level shows what got better and where to put your points
+
+### Classes and skills
+
+- Pick one of six classes at the start of a story, or later: fighter, rogue, ranger, mage, healer or leader. In a modern or sci-fi world they become a brawler, a medic or a sharpshooter
+- Each one brings gear, attributes and a skill tree of eight or nine skills that do what they say, like freezing an enemy or a shield for you
+- Skills the AI made up for you work right away in a fight too
+
+### Shops and jobs
+
+- Fairer prices, which get better with charisma. Haggle once a day in each shop
+- Shops keep what you sell them, pay more for what they deal in, and less when you bring the tenth of the same kind
+- Jobs for money: bounties, deliveries, things a shop needs, or a few hours of work
+
+### Extra AI, if you want it
+
+All of the above works without extra AI turns. If you don't mind the cost, F7 > Adventure > Fights has switches for more: the story of how a fight went, names and legends for rare finds, skill names that fit your world, haggling in your own words, and jobs with a story.
+
+### Save points and the time loop
+
+- Set as many save points as you like, and get one by itself when you go to sleep
+- Turn on the time loop, and when you die you wake up at the start again. Nobody remembers a thing, except you
+- You choose what you keep: nothing, your memories, your level and skills, or your items too. The places you found stay the same
+- Let the loop close after a day, three days or a week, if you like it harder
+- The load screen is sorted by story, with a picture for each one, and the main menu has a Continue button
+
+### People and your story
+
+- A window with everyone you've met: where they are, what they remember of you and what they said last. Walk there or follow them with one click
+- Better names: the AI is told which names are taken, here and in your other worlds, so not everyone is called Elara. You can rename anyone, and your quests and notes follow
+- Big world mode, for worlds with hundreds of people: people far away take it slower, so the game doesn't have to
+- Your story as a page you can read, search and copy, with a filter for talk, quests or fights
+
+### A tidy bag
+
+- Shelves for weapons, clothes, potions, food, books, keys and more, with a tab for each
+- Favorites on top, a dot on new things, and junk that you sell with one button
+- See what changes before you wear something, or put on your better gear with one click
+- Put a whole shelf into a chest at once, or move just one piece with Ctrl-click
+
 ### Fix your world
 
 ![Changing the story of the world, and a person's day](images/world.jpg)
@@ -120,7 +166,6 @@ Neither is included here. Each has its own license, so please follow it.
 - Faces and colors in a cleaner story log, and a "talk only" view
 - Tell the game master to keep a line from the story in mind
 - Pause when you switch windows or when someone talks to you
-- A picture on every save, with who, what level, where and which quest
 - A setup check that says in plain words what's wrong
 - One menu for everything, with a search box to find a setting
 
@@ -136,6 +181,8 @@ Everything can be switched off in the menu.
 | F2 | Take a photo of the game, without the interface |
 | F6 | Move, resize or hide panels |
 | R | "What can I do here?" |
+| X | Attack the nearest enemy, or stop |
+| Z | Heal with something from your bag |
 | F10 | Hide or show the whole interface |
 
 You can change these in F7 > Guide.

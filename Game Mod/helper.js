@@ -152,7 +152,7 @@
     const w = world(), near = w && opt.foes && !w.player.dead ? w.entities.filter(e => hostile(e) && e.pos && e.maxHp && apart(e, w.player) < 12).sort((a, b) => apart(a, w.player) - apart(b, w.player)) : [];
     const rows = near.slice(0, 4).map(e => [e.name, e.level ?? 1, Math.max(0, Math.round(e.hp)), Math.round(e.maxHp)]), key = JSON.stringify([rows, near.length]);
     topBox.style.top = `${(document.querySelector('.top-hud')?.getBoundingClientRect().bottom ?? 80) + 8}px`;
-    foes.hidden = !rows.length;
+    foes.hidden = !rows.length || near.length === 1 && document.querySelector('#ff-bar')?.hidden === false; // the bar in a fight shows that one already
     if (foes.dataset.key === key) return;
     foes.dataset.key = key;
     foes.replaceChildren(...rows.map(([name, level, hp, max]) => el('div', { title: `${hp} of ${max} health` }, el('span', { textContent: name }), el('small', { textContent: `Lv ${level}` }), el('div', { className: 'bar' }, el('i', { style: `width:${Math.min(100, hp / max * 100)}%` })))),

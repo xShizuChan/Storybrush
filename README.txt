@@ -58,6 +58,8 @@ V    first person: see the world through your own eyes. V again goes back.
      W and S walk, A and D step aside, Q and E turn you, dragging the mouse looks around.
 F8   draw what's happening right now
 F2   take a photo of the game, without the interface
+X    attack the nearest enemy, or stop. You can also click an enemy.
+Z    heal with something from your bag
 F6   move, resize or hide parts of the screen (with ready-made Minimal and Streamer layouts)
 R    "What can I do here?" Hold it for a wheel of things to do
 You can change the mod's keys: F7 > Guide > Change the mod's keys.
@@ -69,7 +71,7 @@ The first time, a welcome screen shows these keys and lets you pick a look.
 
 WHAT'S IN THE MENU (F7)
 -----------------------
-The pages are in six groups: Help, Look, Pictures, People, Tools and Setup. The box at the top finds a setting by its name.
+The pages are in seven groups: Help, Look, Pictures, People, Adventure, Tools and Setup. The box at the top finds a setting by its name.
 
 Sprites    New walking sprites for you and people near you, drawn from their look.
            Pick pixel art, or 3D for smooth figures that you see from all eight sides. 3D takes two drawings for each person.
@@ -80,7 +82,7 @@ Sprites    New walking sprites for you and people near you, drawn from their loo
 Pictures   Who is talking, with their mood. Paintings of new places. Dreams when you sleep.
            Boss intros. Photos with your friends. Wanted posters. A newspaper.
            A storybook of your adventure that you can print or save as a PDF, with a page for every quest you finish.
-           A gravestone with your story when you die, with a button that takes you back to your newest save.
+           A gravestone with your story when you die, with buttons that take you back to your newest save or the start of your time loop.
 Album      Every place, photo, dream, and boss so far, plus achievements.
 Party      A card for everyone who travels with you: their picture, health, and what they last said.
 Monsters   A drawn page for each animal and enemy you meet.
@@ -118,9 +120,37 @@ Helpers    "Take me there" and "Auto" on the quest panel walk you to your quest.
            The health of enemies close to you.
            Point at a line in the story log and click the pin: the game master keeps it in mind (Journal > Notes).
            Notes when the game master is resting (H), panels are hidden (U), pictures are off, or perk points are unspent.
-           The load screen shows a picture, who, what level, where and which quest for every save.
            Shops are listed in F7 > Guide. The "Edit mode" button is hidden (T still works; F7 > Setup shows it again).
            A color and a face for each speaker in the story log, and "talk only". Technical lines are hidden.
+Fights     Weapon, armor, attributes and level decide a fight, with dice for both sides, and you see each hit right away. It costs no AI turns.
+           Click an enemy or press X. You keep hitting until it's over, and walking away gets you out. Anything you type in your own
+           words still goes to the game master, and so does trouble with someone peaceful.
+           Your health grows with your level and strength. Enemies carry coins and sometimes better gear. Friends fight with you:
+           they can be knocked down, but these blows never kill them. Wounds heal slowly while it's quiet.
+           A bar shows your enemy, your skills and what you can heal with. A window opens at each new level.
+           Turn "Real fights" off and the AI decides everything, like in the plain game.
+           Extra AI is here too, all off: the story of how a fight went, names for rare finds, skill names that fit your world,
+           haggling in your own words, jobs with a story. Each one uses AI turns, which can cost points.
+Class      Six classes with their own gear, attributes and skill tree. You're asked once in a new story. For a story you already
+           play, pick one here. Changing it gives back the points you spent. The tree is in the Character window (P).
+Trade      Fairer prices, and shops that keep what you sell them. A Haggle and a Jobs button in every shop.
+           Your jobs are listed here and in the journal. The game checks and pays them by itself.
+Saves      Save points: as many as you like, also by itself when you go to sleep (the last 5 nights are kept).
+           The time loop: pick a save point, right now, or the beginning of your story as the start. When you die, "Wake up"
+           on the gravestone takes you back there. Everyone forgets what happened, and the dead are alive again.
+           The first time, a window asks what you keep: nothing, memories, level and skills, or items too, and whether the places
+           you found stay the same. You can change that here any time. It can also go back every day, 2 days, 3 days or week,
+           or at once when you die. How the last loop ended is saved, so you can return to it. It uses no AI.
+           The beginning can only be picked in stories you start from now on.
+           The load screen is sorted by story, and the main menu has a Continue button.
+People     Everyone you've met: where they are, what they remember of you and what they said last. Walk there, follow them,
+           read what you talked about, or give them another name. Your quests, notes and their memories use the new name too.
+           "Better names for new people" tells the AI which names are taken, here and in your other worlds.
+           Big world mode is for worlds with hundreds of people: the ones far away take it slower. Off unless you turn it on.
+           The story so far: a page you can read, search, filter and copy. The book button in the story log opens it too.
+Bag        Shelves with a tab for each kind of thing. Click a thing to make it a favorite or junk. In a shop, "Sell junk" puts all
+           of it in the basket. A green dot marks new things. Point at clothes or weapons to see what changes if you wear them,
+           and "Wear better gear" puts the best on. In a chest, Ctrl-click moves one piece, and a button puts a whole shelf away.
 World      The story behind your world, which the AI reads before everything it writes. If something in it doesn't fit, change it here
            while you play. What the AI remembers of older events can be changed too, if your save has that.
            "Find a word everywhere" shows every place, person, quest and note with that word in it, so you can correct it.

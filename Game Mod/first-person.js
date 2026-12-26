@@ -459,6 +459,7 @@ body.fx-snap #fp-tags{visibility:hidden}
   function click(e) {
     const cb = scene.cb, box = canvas.getBoundingClientRect(), x = e.clientX - box.x, y = e.clientY - box.y, hit = pick(x, y)?.e, right = e.button === 2;
     if (cb.isTargeting()) { if (right) cb.onPickTarget(null); else if (hit) cb.onPickTarget(hit.id, e.shiftKey); return; }
+    if (hit && !right && !e.shiftKey && window.__fight?.click(hit)) return;
     if (hit && !right && !e.shiftKey) return cb.onEntityMenu(hit.id, e.clientX, e.clientY);
     cb.notifyInput(); window.__helper?.unfollow?.();
     if (hit) return cb.onInteractEntity(hit.id);
@@ -533,7 +534,9 @@ body.fx-snap #fp-tags{visibility:hidden}
   window.addEventListener('keyup', e => held.delete(e.code), true);
   window.addEventListener('blur', () => held.clear());
 
-  window.__firstPerson = { toggle, row, edges, crosses, fold, gather, get on() { return on; }, get turn() { return yaw / RAD - 90; } };
+  /** Where someone's head is on the screen, or null if you can't see them. */
+  const spot = e => { const i = on && items.find(i => i.e === e), p = i && project(cam, ...i.at, (i.head ?? .2) + .1), box = i && canvas.getBoundingClientRect(); return p && p.deep > .3 && !hidden(i.at, e) ? [box.x + p.x, box.y + p.y] : null; };
+  window.__firstPerson = { toggle, spot, row, edges, crosses, fold, gather, get on() { return on; }, get turn() { return yaw / RAD - 90; } };
   tab('First person', () => [
     el('p', { textContent: 'See the world through your own eyes. Everything works as it does from above: walk, talk, click people and things, or type what you do.' }),
     el('div', { className: 'mm-row' }, el('button', { textContent: on ? 'Back to the normal view' : '👁 Look through your own eyes', onclick: () => { menu(); toggle(); } })),

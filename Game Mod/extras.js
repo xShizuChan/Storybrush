@@ -385,6 +385,7 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
   const EPITAPHS = [[m => m.quests.length >= 3, 'Never left a promise half done'], [m => count(m.met) >= 12, 'Known by everyone, missed by most'], [m => count(m.places) >= 15, 'Saw more of the world than most'],
     [m => count(m.beasts) >= 6, 'Afraid of nothing with teeth'], [(m, w) => w.player.money >= 500, "Died rich. It didn't help"], [(m, w) => dayAt(w.gameTimeSecs) === 1, 'It was going so well'], [() => true, 'Gone, but the story goes on']];
   const gameBox = () => [...document.querySelectorAll('.modal')].find(b => b.style.position === 'fixed' && b.querySelectorAll('button').length === 3); // the game's own "you died": keep watching, load, main menu
+  const reasonOf = w => (w.log ?? []).findLast(l => l.key?.startsWith('sim.death.youDied'))?.params?.reason ?? '';
   async function farewell(w) {
     const m = mem, name = w.player.name, day = dayAt(w.gameTimeSecs), died = (w.log ?? []).findLast(l => l.key?.startsWith('sim.death.youDied')), why = died?.params?.reason;
     const last = m.talk.findLast(l => l.type === 'dialogue' && l.name === name)?.text.match(/["“](.+)["”]/s)?.[1], n = (k, one, many) => k ? `${k} ${k === 1 ? one : many}` : null;
@@ -397,11 +398,12 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
         prompt: 'A single old gravestone with fresh flowers on a quiet hill at sunset, soft golden light, a few birds in the sky. No humans, no text.', safe: false, people: 0 });
     }
     if (!opt.grave) return;
+    const loop = window.__loop.state();
     const back = el('img', { alt: '' }), press = i => { gameBox()?.querySelectorAll('button')[i]?.click(); };
     const box = el('div', { className: 'fx fx-full fx-grave' }, back, el('div', { className: 'fx-stone' }, el('small', { textContent: 'Here lies' }), el('h1', { textContent: name }),
-      el('p', { textContent: `Level ${w.progress?.level ?? 1}, day ${day}` }), why ? el('p', { textContent: why }) : null, el('i', { textContent: EPITAPHS.find(([ok]) => ok(m, w))[1] }),
+      el('p', { textContent: `Level ${w.progress?.level ?? 1}, day ${day}${loop ? `, loop ${loop.n}` : ''}` }), why ? el('p', { textContent: why }) : null, el('i', { textContent: EPITAPHS.find(([ok]) => ok(m, w))[1] }),
       deeds.length ? el('p', { textContent: deeds.join(' · ') }) : null, words ? el('p', { textContent: `Last words: “${words}”` }) : null),
-      el('div', { className: 'fx-ways' }, el('button', { className: 'primary', textContent: '↩ Try again', title: 'Goes back to your newest save of this story', onclick: e => { e.target.disabled = true; again(w).catch(() => { close(); press(1); }).finally(() => { e.target.disabled = false; }); } }),
+      el('div', { className: 'fx-ways' }, loop ? el('button', { className: 'primary', textContent: `⟲ Wake up on day ${loop.day}`, title: 'The time loop: everything goes back, and you keep what you chose', onclick: () => window.__loop.rewind(reasonOf(w)) }) : null, el('button', { className: loop ? '' : 'primary', textContent: '↩ Try again', title: 'Goes back to your newest save of this story', onclick: e => { e.target.disabled = true; again(w).catch(() => { close(); press(1); }).finally(() => { e.target.disabled = false; }); } }),
         el('button', { textContent: 'Pick a save', onclick: () => { close(); press(1); } }), el('button', { textContent: 'Storybook', onclick: openBook }),
         el('button', { textContent: 'Keep watching', onclick: () => { close(); press(0); } })));
     const close = () => box.remove();
@@ -423,7 +425,7 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
   }
   function mourn(w) {
     if (grave && (grave.w !== w || !w.player.dead)) { grave.box.remove(); grave = null; } // another game, or brought back to life
-    if (w.player.dead && !grave) { grave = { w, box: el('i') }; farewell(w); }
+    if (w.player.dead && !grave && window.__loop.state() !== undefined) { grave = { w, box: el('i') }; if (window.__loop.state()?.auto) window.__loop.rewind(reasonOf(w)).then(ok => ok || farewell(w)); else farewell(w); }
   }
 
   // ---- People who travel with you ----
@@ -721,5 +723,5 @@ body.fx-snap .fx,body.fx-snap .lk-vignette,body.mm-clean .game-root>:not(.game-c
     ...Object.values(STORES).map(folder),
     el('section', {}, el('b', { textContent: 'The mod itself' }), note('The README and the settings file.'), button('Open folder', () => openMod('mod'))),
   ]);
-  window.__extras = { roll, show, art, moodOf, get mem() { return mem; } };
+  window.__extras = { roll, show, art, moodOf, save, get mem() { return mem; } };
 })();

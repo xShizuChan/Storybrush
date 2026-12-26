@@ -199,6 +199,151 @@ for (const [look, description] of [['Young man, hairy chest'], ['Fat and hairy']
   assert(describe(world([wren]), [line('Wren', 'Rowan')]).prompt.includes(a), 'scenes use it too');
   console.log('looks OK');
 }
+// Going back in time: the world as it was, plus the places found since.
+{
+  const load = f => (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), f), 'utf8'));
+  load('saves.js');
+  const { withPlaces, nextLoop, all } = window.__loop;
+  const ent = (id, type, pos, more = {}) => ({ id, type, name: id, pos, size: [1, 1], hp: 100, maxHp: 100, inventory: [], ...more }), room = (id, position, size) => ({ id, name: id, position, size });
+  const old = { scenarioName: 'T', playerId: 'me', gameTimeSecs: 30000, logCounter: 1, log: [], notes: [], progress: { level: 1, equippedPassives: [] }, itemTemplates: [{ id: 'knife', name: 'Knife' }], objectTemplates: [], npcTemplates: [],
+    regions: [room('town', [0, 0], [32, 32])], entities: [ent('me', 'player', [4, 4], { inventory: [{ id: 'i1', templateId: 'knife', count: 1 }], money: 5 }), ent('Tom', 'npc', [6, 6]), ent('stump', 'object', [70, 5])],
+    unbounded: { anchor: [4, 4], live: { position: [0, 0], size: [96, 32] }, owners: {}, sites: [{ id: 's0', name: 'Town', state: 'realized', tile: [0, 0], tiles: [1, 1] }, { id: 's1', name: 'Mill', state: 'stub', tile: [2, 0], tiles: [1, 1] }], tiles: { '0,0': { seen: true } } } };
+  const now = structuredClone(old);
+  Object.assign(now, { gameTimeSecs: 90000, memorySummary: 'Tom was slain at the mill.', worldBackground: 'new words', progress: { level: 4, equippedPassives: ['p'], perkTrees: [], perkCooldowns: { p: 9 } } });
+  now.itemTemplates.push({ id: 'sword', name: 'Sword' });
+  now.entities = [ent('me', 'player', [68, 6], { dead: true, hp: 0, inventory: [{ id: 'i2', templateId: 'sword', count: 1, stolenAtSecs: 5 }], money: 80 }), ent('Tom', 'npc', [6, 6], { dead: true, memory: 'Was slain', animationId: 'tom-art' }),
+    ent('Ada', 'npc', [71, 6], { memory: 'Met you', hp: 20 }), ent('millstone', 'object', [70, 6]), ent('dropped', 'item', [5, 5])];
+  now.regions.push(room('mill', [68, 2], [10, 10]));
+  Object.assign(now.unbounded, { owners: { mill: 's1', Ada: 's1', millstone: 's1' }, tiles: { '0,0': { seen: true }, '2,0': { seen: true } } });
+  now.unbounded.sites[1].state = 'realized';
+  const before = JSON.stringify([old, now]), m = withPlaces(old, now), ids = (s, kind) => all(s, kind).map(x => x.id).sort();
+  assert.equal(JSON.stringify([old, now]), before, 'neither save is touched');
+  assert.deepEqual(ids(m, 'regions'), ['mill', 'town']);
+  assert.deepEqual(ids(m, 'entities'), ['Ada', 'Tom', 'me', 'millstone'], 'the mill is there, the stump it was built on is gone, and what you dropped is not');
+  const get = (s, id) => all(s, 'entities').find(e => e.id === id), ada = get(m, 'Ada');
+  assert.ok(!ada.memory && ada.hp === 100, 'people you met later never met you'); assert.ok(!get(m, 'Tom').dead && !get(m, 'Tom').memory); assert.equal(get(m, 'Tom').animationId, 'tom-art', 'pictures made later are kept');
+  assert.deepEqual(m.unbounded.live, { position: [0, 0], size: [32, 32] }); assert.equal(m.unbounded.sites[1].content.regions[0].id, 'mill');
+  assert.deepEqual(ids(withPlaces(m, now), 'entities'), ids(m, 'entities'), 'twice is the same as once'); assert.equal(withPlaces(now, old), null, 'another branch of the story');
+  { // a loft built later keeps its stairs, also the end that stands in the old room
+    const up = structuredClone(now), hall = ent('up', 'object', [8, 8], { portal: { to: 'down' } });
+    up.regions.push({ ...room('loft', [4194304, 0], [6, 6]), pocket: { anchor: 'town', level: 1 } });
+    up.entities.push(hall, ent('down', 'object', [4194305, 1], { portal: { to: 'up' } }), ent('stray', 'object', [9, 9]));
+    assert.deepEqual(ids(withPlaces(old, up), 'entities'), ['Ada', 'Tom', 'down', 'me', 'millstone', 'up']);
+    const had = structuredClone(old); had.entities.push(ent('up', 'object', [8, 8])); assert.deepEqual(get(withPlaces(had, up), 'up').portal, { to: 'down' }, 'a door that became stairs');
+  }
+  const keep = k => nextLoop(m, now, k, 2, 'fell off the mill'), me = s => get(s, 'me');
+  assert.deepEqual([keep('Nothing').notes, keep('Nothing').memorySummary, keep('Nothing').progress.level, me(keep('Nothing')).money], [[], undefined, 1, 5]);
+  assert.match(keep('Memories').memorySummary, /only me remembers.*slain at the mill.*Loop 1 ended on day 2: fell off the mill/); assert.equal(keep('Memories').notes[0].pinned, true); assert.equal(keep('Memories').progress.level, 1); assert.equal(keep('Memories').worldBackground, 'new words', 'your own changes to the story stay');
+  const third = nextLoop(m, { ...now, memorySummary: `${keep('Memories').memorySummary} More.` }, 'Memories', 3).memorySummary; assert.equal(third.match(/What only/g).length, 1, 'memories of memories are not nested'); assert.match(third, /Loop 1 ended.*More.*Loop 2 ended/);
+  const lv = keep('Memories, level and skills'); assert.deepEqual([lv.progress.level, lv.progress.equippedPassives, lv.progress.perkCooldowns, me(lv).money, me(lv).dead], [4, [], {}, 5, undefined]);
+  const it = keep('Memories, level, skills and items'); assert.deepEqual([me(it).inventory, me(it).money, it.itemTemplates.map(t => t.id)], [[{ id: 'i2', templateId: 'sword', count: 1 }], 80, ['knife', 'sword']]);
+  { const own = { ...now, sb: { cls: { id: 'mage' }, geared: true } }, sb = k => nextLoop({ ...m, sb: { jobs: [] } }, own, k, 2).sb; assert.equal(sb('Memories').cls, undefined); assert.deepEqual([sb('Memories, level and skills').cls.id, sb('Memories, level and skills').geared, sb('Memories, level, skills and items').geared], ['mage', undefined, true], 'your class goes with your skills'); }
+  assert.equal(nextLoop({ ...m, notes: keep('Memories').notes }, now, 'Memories', 3).notes.length, 1, 'only one note about the loop');
+
+  // The bag: everything on the right shelf, and what is better to wear.
+  load('bag.js');
+  const { shelfOf, change, better } = window.__bagRules, thing = (name, type, more = {}) => ({ name, type, ...more });
+  for (const [t, shelf] of [[thing('Iron sword', 'wieldable'), 'hand'], [thing('Spellbook', 'wieldable'), 'hand'], [thing('Old book', 'misc'), 'paper'], [thing('Healing potion', 'consumable'), 'potion'], [thing('Rye loaf', 'consumable'), 'food'], [thing('Waterskin', 'consumable'), 'food'], [thing('Torch', 'consumable'), 'supply'],
+    [thing('Ruby', 'misc'), 'rich'], [thing('Rusty key', 'misc'), 'key'], [thing('Cell token', 'misc', { opens: 'x' }), 'key'], [thing('Iron ore', 'material'), 'stuff'], [thing('Silver ring', 'ring'), 'jewel'], [thing('Boots', 'boots'), 'wear'], [thing('Odd thing', 'misc'), 'other']]) assert.equal(shelfOf(t), shelf, t.name);
+  assert.equal(shelfOf(thing('Rune wrench', 'misc'), 'bring the rune wrench back'), 'quest');
+  const cap = thing('Cap', 'head', { quality: 'common', attributeBonus: { key: 'charisma', amount: 1 } }), helm = thing('Helm', 'head', { quality: 'rare', attributeBonus: { key: 'strength', amount: 2 }, perks: [{ name: 'Hard head' }] }), own = (id, template) => ({ id, template });
+  assert.deepEqual(change(helm, cap), ['▲ +2 Strength', '▼ −1 Charisma', '▲ Hard head']); assert.deepEqual(change(cap, cap), []);
+  assert.deepEqual(better({ equipment: { head: own('a', cap) }, inventory: [own('b', helm)] }).map(u => [u.item.id, u.slot]), [['b', 'head']]); assert.deepEqual(better({ equipment: { head: own('b', helm) }, inventory: [own('a', cap)] }), []);
+  const blade = q => thing(`${q} blade`, 'wieldable', { quality: q }); assert.equal(better({ equipment: {}, inventory: [own('1', blade('rare')), own('2', blade('rare')), own('3', blade('uncommon'))] }).length, 2, 'two hands');
+
+  // Names: no repeats, and a new name counts everywhere.
+  load('people.js');
+  const { better: ask, doubles, rename, parts } = window.__names;
+  assert.deepEqual(parts('Dean Aldric Thornwood'), ['Aldric', 'Thornwood']); assert.deepEqual(parts('Lord Vexmoor the Forgotten Lich')[0], 'Vexmoor');
+  const grid = ask('prompts/gen_world_grid.txt', 'Rules:\n- Each character: unique full name; "gender"\n', ['Bram', 'Solt'], () => .5); assert.match(grid, /these: Bram, Solt\n- Where.*\n- Each character/); assert.equal(ask('prompts/gen_world_grid.txt', 'something else', []), 'something else', 'a changed prompt stays as it is');
+  assert.match(ask('overseer/api-actions/header_spawning.txt', '{"name":"unique full name","gender"', []), /"unique full name that fits this world, first name with [A-Z] or [A-Z]","gender"/); assert.equal(ask('prompts/other.txt', 'x', []), 'x');
+  const p = (name, more) => ({ type: 'npc', name, ...more }), bram = p('Bram Solt', { memory: 'Bram likes bread.' }), folk = [bram, p('Mira Solt', { memory: 'Bram Solt owes her, says Bram.' }), p('Bramwell Ash', {})], w = { entities: folk, quests: [{ title: 'Find Bram Solt', giver: 'Bram Solt' }], worldBackground: 'Bram Solt rules.' };
+  assert.deepEqual(doubles([p('Rook Hale'), p('Rook Venn'), p('Ada Hale')]).map(d => d[0]), ['Rook']);
+  rename(w, folk, bram, 'Otto Lind');
+  assert.deepEqual([bram.name, bram.memory, folk[1].name, folk[1].memory, w.quests[0].title, w.worldBackground, bram.formerNames], ['Otto Lind', 'Otto likes bread.', 'Mira Solt', 'Otto Lind owes her, says Otto.', 'Find Otto Lind', 'Otto Lind rules.', ['Bram Solt']], 'the sister keeps her last name');
+  { // only the person: not the player's last name, not a place, not the word "stone"
+    const gareth = p('Gareth Stone', {}), me = { type: 'player', name: 'Elara Voss', description: 'Voss agreed.' }, mira = p('Mira Voss', {}), smith = p('Will Ash', {}), all = [gareth, me, mira, smith];
+    const w = { entities: all, regions: [{ name: "Will's Forge", description: "Will's Forge, where Will Ash works. A stone hut that will stand." }, { name: 'Chapel', description: 'Stone chapel of Gareth Stone.' }], memorySummary: 'Elara Voss agreed. Mira Voss left.' };
+    rename(w, all, mira, 'Mira Lind'); rename(w, all, gareth, 'Gareth Lund'); rename(w, all, smith, 'Otto Ash');
+    assert.deepEqual([w.memorySummary, me.description, w.regions[1].description, w.regions[0].description], ['Elara Voss agreed. Mira Lind left.', 'Voss agreed.', 'Stone chapel of Gareth Lund.', "Will's Forge, where Otto Ash works. A stone hut that will stand."]);
+  }
+  { // a new name never makes anyone seem older, and nothing changes if it would
+    const isYoung = e => /\b(Kid|Boy)\b/.test(`${e.name} ${e.description}`), kid = p('The Kid', { description: 'Kid who runs errands' }), other = p('Pip', { description: 'Kid of twelve' }), w = { entities: [kid, other] }, was = JSON.stringify(w);
+    assert.equal(rename(w, w.entities, kid, 'Max Reed', isYoung), null); assert.equal(JSON.stringify(w), was);
+    const S = window.__sceneImages, timmy = npc('Timmy Ash', 'small boy', 1, { description: 'A child of nine' }), far = { entities: [], unbounded: { sites: [{ content: { regions: [], entities: [timmy] } }], tiles: {} }, player: npc('Ann', 'adult woman', 2) };
+    assert.ok(S.isYoung(timmy)); rename(far, [timmy], timmy, 'Colm Reed', S.isYoung); assert.deepEqual([timmy.name, S.isYoung(timmy)], ['Colm Reed', true]);
+    assert.equal(S.youngInStory(far, 'how Timmy got lost'), timmy, 'also far away, and by the name from before'); assert.equal(S.youngInStory(far, 'Colm laughs'), timmy); assert.equal(S.youngInStory(far, 'Ann laughs'), null);
+  }
+
+  // The story page: the right kind of line, and no line twice.
+  load('story.js');
+  const { kindOf, lines } = window.__storyRules, say = (t, name, text) => ({ t, type: 'dialogue', text: `${name}: "${text}"`, params: { name, text } });
+  const log = [say(100, 'Ada', 'Hi'), { t: 101, type: 'debug', text: 'walks' }, { t: 102, type: 'story', text: '> Hello @ Ada', key: 'sim.action.echoTarget', params: { text: 'Hello', target: 'Ada' } }, { t: 103, type: 'story', text: 'It rains.' }, { t: 104, type: 'mechanic', key: 'sim.quest.taskDone', text: 'Done' }];
+  assert.deepEqual(log.map(kindOf), ['talk', null, 'talk', 'story', 'quest']);
+  assert.deepEqual(lines({ log, player: { name: 'Me' }, gameTimeSecs: 200 }, [{ t: 50, type: 'dialogue', name: 'Tom', text: 'Tom (to Me): "Well: fine."' }, { t: 100, type: 'dialogue', name: 'Ada', text: 'Ada: "Hi"' }]).map(l => [l.who, l.text]), [['Tom', 'Well: fine.'], ['Ada', 'Hi'], ['Me', 'Hello'], [undefined, 'It rains.'], [undefined, 'Done']]);
+  console.log('saves, bag, names and story OK');
+}
+// Fights, classes and trading: the rules, then a whole fight with stand-ins for the game's own functions.
+{
+  const read = f => (0, eval)(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), f), 'utf8')), menu = window.__modMenu, S = window.__sceneImages, sheet = menu.sheet, thing = (name, type = 'wieldable', quality = 'common', more = {}) => ({ id: name, name, type, quality, value: 10, ...more });
+  menu.sheet = undefined;
+  for (const f of ['fight.js', 'classes.js', 'trade.js']) read(f);
+  const { weapon, armor, blow, foeXp, quality, find } = window.__fightRules, { CLASSES, kindOf, treeOf, skillOf, guess, sum } = window.__classRules, { price, haggleChance, dice } = window.__tradeRules;
+  for (const [name, kind] of [['Iron Longsword', 'blade'], ['Battleaxe', 'heavy'], ['Rusty knife', 'light'], ['Hunting Rifle', 'ranged'], ['Crossbow', 'ranged'], ['Ash Wood Staff', 'magic'], ['Rune wrench', 'heavy'], ['Lantern', 'tool'], ['Quarterstaff', 'blade'], ['Spellblade', 'blade']]) assert.equal(weapon(thing(name)).kind, kind, name);
+  assert.equal(weapon(null).kind, 'fists'); assert(weapon(thing('Iron sword', 'wieldable', 'rare')).hit > weapon(thing('Iron sword')).hit && weapon(thing('Rusted sword')).hit < weapon(thing('Iron sword')).hit);
+  assert(armor(thing('Steel Plate', 'torso')) > armor(thing('Leather Jerkin', 'torso')) && armor(thing('Leather Jerkin', 'torso')) > armor(thing('Silk Robe', 'torso')) && armor(thing('Round Shield')) > 0 && armor(thing('Sword')) === 0 && armor(thing('Apple', 'consumable')) === 0);
+  assert.equal(blow({ level: 1, hit: 10 }, { level: 1 }, () => .99).miss, true); assert.equal(blow({ level: 1, hit: 10 }, { level: 1 }, () => .5).amount, 10); assert(blow({ level: 1, hit: 10 }, { level: 1, armor: 60 }, () => .5).amount === 5); assert.equal(blow({ level: 1, hit: 10, sure: true }, { level: 9 }, () => .99).crit, true);
+  assert(foeXp(4, 1) > foeXp(4, 8) && foeXp(4, 8) > 0); assert.equal(quality(4, () => .99), 'uncommon'); assert.equal(quality(4, () => .01), 'rare'); assert.equal(quality(15, () => .01), 'legendary');
+  const found = find(thing('Rusted shortsword'), 'rare', 'Forest brigand 3', () => 0); assert.deepEqual([found.name, found.quality, found.attribute], ['Mighty Shortsword of the Brigand', 'rare', 'strength']); assert.equal(find(thing('Healing potion', 'consumable'), 'uncommon', 'Wolf', () => 0).name, 'Fine Healing potion');
+  assert.deepEqual(['A kingdom of knights and magic', 'A modern city: police, cars and the internet', 'A space station full of androids'].map(kindOf), [0, 1, 2]);
+  for (const id of Object.keys(CLASSES)) { // every class: three names, gear for each world, and every skill can be found by its id and says its numbers
+    const c = CLASSES[id], all = [], walk = n => { all.push(n); n.children.forEach(walk); }; walk(treeOf(id, 'x').root);
+    assert.deepEqual([c.names.length, c.gear.length, c.skill.length], [3, 3, 3], id); assert(all.length >= 8, id); assert.equal(Object.values(c.gives).reduce((a, b) => a + b), 3, id);
+    for (const n of all) { assert(skillOf(n.id), n.id); assert(/\d/.test(n.description) && !/#|NaN|undefined/.test(n.description), n.description); }
+  }
+  assert.equal(guess({ type: 'active', name: 'Ice Prison', description: 'Freezes one enemy in place' }).act.do, 'stun'); assert.equal(guess({ type: 'active', name: 'Read Mind', description: 'You hear what someone thinks' }), undefined); assert.equal(guess({ type: 'passive', name: 'Strike', description: 'strike' }), undefined);
+  const own = treeOf('fighter', 'Fighter'); Object.assign(own.root.children[0], { learned: true, rank: 2 }); assert.deepEqual(sum({ perkTrees: [own] }, { torso: { template: { perks: [{ name: 'Guardian' }] } } }), { armor: 20 });
+  for (const charisma of [1, 5, 20]) for (const deal of [.95, 1.18]) for (const better of [0, .1]) for (const value of [1, 7, 40, 900]) assert(price(value, true, { charisma, deal, better, likes: true }) > price(value, false, { charisma, deal, better, likes: true }), 'never money for nothing');
+  assert(price(100, false, { plenty: 5 }) < price(100, false)); assert(price(100, true, { charisma: 9 }) < price(100, true, { charisma: 2 })); assert(haggleChance('little', 4) > haggleChance('lot', 4)); assert.equal(dice('a')(), dice('a')());
+
+  // The fight
+  const made = () => ({ style: {}, dataset: {}, classList: { toggle() {} }, append() {}, replaceChildren() {}, addEventListener() {}, remove() {} }), later = [], said = [], real = [globalThis.setInterval, globalThis.document, S.on, S.toast, S.animal];
+  Object.assign(menu, { sheet: () => ({ box: made(), close() {} }), el: made, options: o => ({ ...o }), tab() {}, keyOf: k => k }); Object.assign(S, { on() {}, toast: t => said.push(t), animal: () => false });
+  globalThis.setInterval = f => later.push(f); globalThis.document = { querySelector: s => s === '.game-root' ? {} : null, body: made(), head: made() }; window.addEventListener = () => {};
+  const w = { activeRealSecs: 0, gameTimeSecs: 0, gameSecsPerRealSec: 60, difficulty: 'medium', worldBackground: '', followers: [], quests: [], hotbar: [], regions: [], itemTemplates: [], currency: {}, rngSeed: 1, pendingEvents: [], progress: { level: 1, xp: 0, attributes: { strength: 5, dexterity: 5, intellect: 5, perception: 5, charisma: 5 }, attributePoints: 0, skills: [], perkTrees: [], equippedPassives: [], perkCooldowns: {} } };
+  const who = (id, x, more) => ({ id, name: id, type: 'npc', pos: [x, 0], size: [1, 1], hp: 100, maxHp: 100, inventory: [], statusEffects: [], ...more }), me = w.player = who('me', 0, { type: 'player', equipment: { wieldable1: { template: thing('Greatsword', 'wieldable', 'epic') } } });
+  const wolf = who('wolf', 1, { stance: 'hostile', level: 2, aggroAt: 1 }), pal = who('pal', 1, { level: 1, hp: 3 }), baker = who('baker', 1), shop = who('shop', 5, { merchant: { stock: [] } }); w.entities = [me, wolf, pal, baker, shop]; w.followers = [pal];
+  const dead = [], xp = [], told = [];
+  window.__rpg = { attributes: () => w.progress.attributes, aware: (_, e) => !e.blind, notice: (_, e) => { e.blind = false; }, effect() {}, say() {}, tell: (w, t, text) => { told.push(text); w.pendingEvents.push({ text }); }, inRange: (_, a, b, r) => Math.abs(a.pos[0] - b.pos[0]) <= r, setHealth: (_, e, hp) => { e.hp = Math.max(0, hp); }, die: (_, e) => { e.dead = true; dead.push(e.id); }, xp: (_, n) => xp.push(n), train() {}, status: (_, e, s) => { const x = { def: { ...s, durationSecs: Math.max(s.durationSecs, 1200) } }; e.statusEffects.push(x); return x; }, store: () => ({ getState: () => ({ toasts: [] }) }), // like the game: at least 20 seconds
+    item: (_, s) => { const t = { id: s.name, ...s }; w.itemTemplates.push(t); return t; }, give: (e, template, count) => e.inventory.push({ id: `i${e.inventory.length}`, template, count }), take: (l, i, n) => { i.count -= n; if (!i.count) l.splice(l.indexOf(i), 1); }, money: (_, e, n) => { e.money = (e.money ?? 0) + n; }, cash: (_, n) => `${n} coins`, questEnd: (_, q, s) => { q.status = s; }, equip() {}, tree: (_, t) => w.progress.perkTrees.push(t) };
+  class Game { constructor() { this.world = w; } submit() { return 'story'; } tickFrame() { w.activeRealSecs += .1; } steerTo() {} onWorldChanged() {} } window.__play = new Game();
+  for (const f of ['fight.js', 'classes.js', 'trade.js']) read(f);
+  later.forEach(f => f());
+  const run = (secs, until) => { for (let i = 0; i < secs * 10 && !until?.(); i++) window.__play.tickFrame(100); }, act = (text, more) => window.__play.submit({ text, ...more });
+  assert.equal(act('attack', { targetId: 'baker' }), 'story', 'trouble with someone peaceful is for the story'); assert.equal(act('I throw sand in its eyes'), 'story'); assert.notEqual(act('Attack'), 'story');
+  run(60, () => wolf.dead); assert(wolf.dead && dead.length === 1 && xp.length === 1 && wolf.money > 0 && me.maxHp > 100, 'beaten, paid once'); run(1); assert(pal.hp >= 1 && !pal.dead && baker.hp === 100);
+  run(5); assert.equal(window.__fight.now, null); assert(told.some(t => /was in a fight/.test(t)) && xp.length === 1, 'the story hears about it once');
+  const rat = who('rat', 1, { stance: 'hostile', level: 3, aggroAt: 1, hp: 400, maxHp: 80 }); w.entities.push(rat); w.progress.perkTrees.push(treeOf('rogue', 'Rogue'));
+  assert.equal(window.__class.use(w, 'sb-rogue-0', rat), true); assert(w.progress.perkCooldowns['sb-rogue-0'] > w.activeRealSecs); assert.equal(window.__class.use(w, 'sb-rogue-0', baker), false); assert.equal(window.__cooldown({ node: { id: 'sb-rogue-0' } }), 9);
+  me.hp = 1; run(120, () => me.dead); assert(me.dead || rat.dead, 'someone wins');
+  { // one at a time, against someone who can take it
+    const f = window.__fight, ogre = (x, more) => { const o = who('ogre', x, { stance: 'hostile', level: 1, blind: true, ...more }); w.entities = [me, baker, shop, o]; return o; }, fresh = () => { Object.assign(me, { dead: false, hp: me.maxHp, activity: null, statusEffects: [] }); Object.assign(f.soul(me), { shield: 0 }); f.stop(); w.progress.perkCooldowns = {}; };
+    w.followers = []; w.progress.perkTrees = [treeOf('rogue', 'Rogue'), treeOf('ranger', 'Ranger')]; const walk = n => { n.learned = true; n.children.forEach(walk); }; w.progress.perkTrees.forEach(t => walk(t.root)); const skill = name => { let id; const find = n => { if (n.name === name) id = n.id; n.children.forEach(find); }; w.progress.perkTrees.forEach(t => find(t.root)); return id; };
+    fresh(); me.equipment.wieldable1.template = thing('Longbow'); let o = ogre(7); f.attack(o); run(6, () => o.aggroAt); assert.deepEqual(o.aggroAt, [7, 0], 'someone you shoot from afar comes for you');
+    fresh(); o = ogre(1); f.swing(w, me, o, { sure: true }); o.maxHp = o.hp = 9999; assert.equal(window.__class.use(w, skill('Pinning Shot'), o), true); assert.equal(o.statusEffects.length, 1); run(4); assert.equal(o.statusEffects.length, 0, 'an effect ends when it should, not after 20 seconds');
+    fresh(); const hp = me.hp; o = ogre(1); window.__class.use(w, skill('Quick Cuts'), me); assert.equal(me.hp, hp, 'a blow is never for yourself');
+    fresh(); o = ogre(1, { blind: false, hp: 9999, maxHp: 9999 }); w.pendingPlayerAction = {}; run(8); assert.equal(me.hp, me.maxHp, 'nobody strikes while the story thinks about what you typed'); w.pendingPlayerAction = undefined; me.activity = { asleep: true }; run(8); assert(me.hp < me.maxHp && !me.activity, 'then they do, and you wake up');
+    fresh(); run(6); o = ogre(1, { aggroAt: [1, 0], statusEffects: [{ def: { mechanics: [{ type: 'unconscious' }] } }] }); run(8); assert.deepEqual([o.dead, o.hp / o.maxHp, f.now], [undefined, 1, null], 'someone knocked out is left alone'); f.attack(o); run(30, () => o.dead); assert(o.dead, 'unless you say so'); run(5);
+    assert(w.pendingEvents.length && w.pendingEvents.every(e => e.sb), 'news from a fight starts no AI turn');
+    const pat = who('pat', 0); w.entities = [me, shop]; w.unbounded = { sites: [], tiles: { a: { content: { entities: [pat], regions: [] } } } }; w.quests = []; w.sb.jobs = []; const go = { kind: 'delivery', to: 'pat', what: 'pat', title: 'Package', text: 'Bring it', pay: 5 }, look = later.at(-1);
+    window.__trade.take(w, shop, go); look(); assert.equal(w.sb.jobs.length, 1, 'someone far away can still get the package'); w.trackedQuest = w.quests[0]; pat.dead = true; look(); assert.deepEqual([w.sb.jobs.length, w.quests.length, w.trackedQuest], [0, 0, null]); delete w.unbounded; w.entities = [me, shop]; w.followers = [];
+  }
+  me.dead = false; me.inventory = []; const list = window.__trade.offers(w, shop), job = { kind: 'supply', want: 'Nail', what: 'Nail', n: 2, title: 'Nails', text: 'Bring nails', pay: 9 }; assert.equal(list, window.__trade.offers(w, shop), 'the same jobs all day');
+  window.__trade.take(w, shop, job); assert.equal(w.quests.length, 1); me.money = 0; window.__trade.finish(w, w.sb.jobs[0]); assert.deepEqual([me.money, w.quests[0].status, w.sb.jobs.length], [9, 'complete', 0]);
+  window.__fight.opt.fights = false; assert.equal(act('Attack'), 'story', 'switched off: the game as it was'); run(1); assert.equal(me.maxHp, 100);
+  [globalThis.setInterval, globalThis.document, S.on, S.toast, S.animal] = real; menu.sheet = sheet; delete window.__fight; delete window.__class;
+  console.log('fights, classes and trading OK');
+}
 // Suggested replies fit what was said.
 {
   const paper = { drawImage() {}, fillRect() {}, createRadialGradient: () => ({ addColorStop() {} }), getImageData: () => ({ data: new Uint8ClampedArray(64 * 64 * 4).fill(255) }) }; // every dot is drawn on

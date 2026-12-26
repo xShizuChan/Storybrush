@@ -568,7 +568,7 @@
 
   setInterval(() => {
     const s = window.__vivScene;
-    if (s !== scene && s?.views) { scene = s; decorated.clear(); ground.clear(); hook(s); s.events.on('postupdate', each); }
+    if (s !== scene && s?.views && s.events) { scene = s; decorated.clear(); ground.clear(); hook(s); s.events.on('postupdate', each); }
     tidyUp();
   }, 700);
   window.__rooms.ui = () => [

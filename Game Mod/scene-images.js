@@ -17,6 +17,8 @@
   const KINDS = new Set(['dialogue', 'story', 'flavor']);
 
   let world = null, beat = [], timer = null;
+  // The story on screen. A loaded one is known right away, not only once it writes its first line.
+  const current = () => { const w = window.__play?.world; if (w?.player && w !== world && document.querySelector('.game-root')) { world = w; beat = []; } return world; };
 
   const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
   const first = s => clean(s).split(/(?<=[.!?])\s/)[0];
@@ -93,12 +95,12 @@
   // Someone underage the story talks about, near or far. Stories mostly use first names.
   const TITLE = /^(?:the|old|young|little|big|sir|lady|lord|miss|mrs?|ms|master|mister|madam|captain|sergeant|brother|sister|father|mother|prince(?:ss)?|king|queen|squire|apprentice|village|town|street|farm|stable|school|guard|dr|professor)\.?$/i;
   function youngInStory(w, text) {
-    const all = w.entities.filter(e => (e.type === 'npc' || e.type === 'player') && !e.dead && e.name), says = (t, name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(t);
-    const first = e => e.name.split(/\s+/).find(p => p.length > 2 && /^\p{Lu}/u.test(p) && !TITLE.test(p));
-    const minors = all.filter(e => (says(text, e.name) || first(e) && says(text, first(e))) && isYoung(e));
+    const all = (window.__loop?.all(w, 'entities') ?? w.entities).filter(e => (e.type === 'npc' || e.type === 'player') && !e.dead && e.name), says = (t, name) => new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(t);
+    const first = n => n.split(/\s+/).find(p => p.length > 2 && /^\p{Lu}/u.test(p) && !TITLE.test(p)), names = e => [e.name, ...(e.formerNames ?? [])], called = e => names(e).some(n => says(text, n) || first(n) && says(text, first(n))); // older lines of the story still use the name from before
+    const minors = all.filter(e => called(e) && isYoung(e));
     if (!minors.length) return null;
-    for (const e of all) if (!minors.includes(e) && !minors.some(m => m.name === e.name)) text = text.split(e.name).join(' '); // "Tom Smith" isn't young Tom Ashdown
-    return minors.find(e => says(text, e.name) || first(e) && says(text, first(e))) ?? null;
+    for (const e of all) if (!minors.includes(e) && !minors.some(m => names(m).includes(e.name))) text = text.split(e.name).join(' '); // "Tom Smith" isn't young Tom Ashdown
+    return minors.find(called) ?? null;
   }
   // The word that makes someone count as underage, or null.
   function young(e) {
@@ -268,7 +270,7 @@
   }
 
   async function send(auto) {
-    const w = world, lines = beat;
+    const w = current(), lines = beat;
     if (!w?.player || !lines.length) return auto || toast('Nothing has been said yet');
     if (auto && !lines.some(l => l.type === 'dialogue')) return;
     const scene = describe(w, lines);
@@ -296,7 +298,7 @@
 
   // ---- Sharing the graphics card ----
   // Is the game making a new place right now? Nobody is there until its story AI has written it.
-  const making = () => world?.unbounded?.sites?.find(s => s.state === 'realizing');
+  const making = () => current()?.unbounded?.sites?.find(s => s.state === 'realizing');
   // The story AI only needs this PC's graphics card when it runs here, or on another PC at home.
   const atHome = () => { const o = window.__gameOptions?.get(); return o?.textService === 'Custom' && /^https?:\/\/(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i.test(o.customBaseUrl); };
   const BURST = 3, GAP = 40000, FAR = 40;
@@ -304,7 +306,7 @@
   // May one more picture be drawn now? In a new area three at once, then one every 40 seconds. now: it can't wait, there's nothing to see yet.
   function turn({ fast = false, now = false } = {}) {
     if (making() && atHome()) { since ||= Date.now(); if (Date.now() - since < 300000) return false; } else since = 0; // five minutes at most
-    const at = world?.player?.pos;
+    const at = current()?.player?.pos;
     if (!at) return false;
     if (!spot || Math.hypot(at[0] - spot[0], at[1] - spot[1]) > FAR) { spot = [...at]; left = BURST; }
     if (fast || now) return true;
@@ -351,5 +353,5 @@
     } catch (e) { console.warn('[scene-images]', e); } // a mod bug must never stop the game
   };
   window.addEventListener('keydown', e => { if (e.key === 'F8' && !e.repeat) { e.preventDefault(); send(false); } });
-  window.__sceneImages = { describe, full, crowd, kin, animal, picture, page, isYoung, young, refusal, ages, look, worn, who: grown, place, clock, near, toast, ADULT, kids, unfit, OFFLINE, down, put, slot, guard, bridge, turn, making, online, on: f => listeners.push(f), get world() { return world; } };
+  window.__sceneImages = { describe, full, crowd, youngInStory, kin, animal, picture, page, isYoung, young, refusal, ages, look, worn, who: grown, place, clock, near, toast, ADULT, kids, unfit, OFFLINE, down, put, slot, guard, bridge, turn, making, online, on: f => listeners.push(f), get world() { return current(); } };
 })();

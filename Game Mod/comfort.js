@@ -224,48 +224,7 @@
     if (!await S.online()) S.toast('Pictures are off: the art helper is not running. Start the game with the mod\'s launcher to get them. F7 > Setup checks it.');
   }, 5000);
 
-  // ---- The load screen: a picture, who, how far and where, for every save ----
-  const text = async path => new TextDecoder().decode(await window.vivarium.storeRead(path));
-  let saves = null; // [{ name, when, savedAt, seed, line, pic }], name and when as the game writes them on its rows
-  async function saveLines() {
-    const out = [];
-    for (const world of await window.vivarium.storeList('saves')) for (const f of await window.vivarium.storeList(`saves/${world}`)) {
-      if (!f.endsWith('.meta.json')) continue;
-      try {
-        const m = JSON.parse(await text(`saves/${world}/${f}`)), s = JSON.parse(await text(`saves/${world}/${f.replace('.meta.json', '.json')}`)), p = s.entities.find(e => e.type === 'player');
-        const w = { ...s, player: p }, q = window.__map.quest(w);
-        out.push({ name: m.name, when: new Date(m.savedAt).toLocaleString(document.documentElement.lang || undefined), savedAt: m.savedAt, seed: s.rngSeed, dead: !!p.dead, line: [p.name, `level ${s.progress?.level ?? 1}`, window.__map.where(w), q && `★ ${q.text}`].filter(Boolean).join(' · '), pic: () => savePic(w, m.savedAt) });
-      } catch (e) { console.warn('[comfort] save', f, e); }
-    }
-    return out;
-  }
-  window.__saves = saveLines;
-  const stampOf = ms => { const d = new Date(ms), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; }; // scene pictures are named after the time they were drawn
-  async function savePic(w, savedAt) { // the last scene before that save, or a painting of that day, or your face, or anything from this story
-    const url = await S.picture(w, s => s.kind !== 'end' && s.id.slice(0, 15) <= stampOf(savedAt));
-    if (url) return url;
-    const key = `forge-mem|${w.scenarioName}|${w.player.id}|${w.player.name}`, day = Math.floor(w.gameTimeSecs / 86400) + 1, album = JSON.parse(localStorage.getItem(`${key}|${w.rngSeed}`) ?? localStorage.getItem(key) ?? '{}').album ?? [];
-    for (const a of album.filter(a => a.day <= day).slice(-3).reverse()) {
-      const data = await window.vivarium.storeRead(`forge-art/${a.file}.webp`).catch(() => null);
-      if (data) return URL.createObjectURL(new Blob([data], { type: 'image/webp' }));
-    }
-    return await window.__map.faceOf(w.player) ?? S.picture(w, s => s.kind !== 'end');
-  }
-  setInterval(async () => {
-    const rows = [...document.querySelectorAll('.editor-screen .list-row')].filter(r => r.querySelector('button.primary')?.textContent.trim() === 'Load');
-    if (!rows.length) { saves = null; return; }
-    saves ??= saveLines();
-    const list = await saves;
-    for (const r of rows) {
-      if (r.querySelector('.fc-save')) continue;
-      const hit = list.find(s => r.firstElementChild.textContent.startsWith(s.name) && r.textContent.includes(s.when));
-      if (!hit) continue;
-      r.firstElementChild.append(el('div', { className: 'muted fc-save', textContent: hit.line }));
-      hit.pic().then(url => { if (url && r.isConnected) r.firstElementChild.append(el('img', { className: 'fc-shot', src: url, alt: '' })); }, () => {});
-    }
-  }, 700);
-
-  const KEYS = [['W A S D', 'Walk'], ['Enter', 'Type what you want to do'], ['Space', 'Pause'], ['M', 'Map'], ['J', 'Journal and quests'], ['I', 'Bag'], ['P', 'Character'], ['C', 'Sneak'], ['F', 'Get in or out of a vehicle'], ['R', 'What can I do here? Hold it for a wheel'], ['V', 'First person: see through your own eyes'], ['F2', 'Take a photo of the game'],
+  const KEYS = [['W A S D', 'Walk'], ['Enter', 'Type what you want to do'], ['Space', 'Pause'], ['M', 'Map'], ['J', 'Journal and quests'], ['I', 'Bag'], ['P', 'Character'], ['C', 'Sneak'], ['F', 'Get in or out of a vehicle'], ['R', 'What can I do here? Hold it for a wheel'], ['V', 'First person: see through your own eyes'], ['X', 'Attack the nearest enemy, or stop'], ['Z', 'Heal with something from your bag'], ['F2', 'Take a photo of the game'],
     ['U', "Hide the game's panels"], ['F5 / F9', 'Quick save and load'], ['Esc', 'Menu'], ['F6', 'Move or hide parts of the screen'], ['F7', 'This menu'], ['F8', 'Draw this scene'], ['F10', 'Hide everything']];
   tab('Guide', () => {
     showChip();
@@ -355,6 +314,8 @@
     check(opt, 'artNote', 'Tell me when pictures are off'),
     el('h3', { textContent: 'Helpers' }),
     check(opt, 'bagSearch', 'Search box in the bag', search),
+    ...window.__bag.ui(),
+    window.__story.ui(),
     pick(opt, 'remind', 'Remind me', Object.keys(LEAD)),
     el('p', { className: 'mm-dim', textContent: 'Before something on your calendar starts, in game time.' }),
     el('button', { textContent: 'Show the welcome screen', onclick: () => { toggle(); welcome(); } }),

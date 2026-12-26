@@ -1,7 +1,7 @@
 // The F7 menu. Each mod adds a tab: tab(name, () => [elements]). They're shown in a few groups, with a search box over all of them.
 (() => {
   const tabs = [];
-  const GROUPS = { '🧭 Help': ['Guide', 'Today'], '🎨 Look': ['Looks', 'Art', 'Sprites', 'Map', 'First person'], '🖼 Pictures': ['Pictures', 'Album', 'Folders'], '👥 People': ['Party', 'Monsters'], '🧰 Tools': ['Helpers', 'World', 'Tools'], '⚙ Setup': ['Setup'] };
+  const GROUPS = { '🧭 Help': ['Guide', 'Today'], '🎨 Look': ['Looks', 'Art', 'Sprites', 'Map', 'First person'], '🖼 Pictures': ['Pictures', 'Album', 'Folders'], '👥 People': ['People', 'Party', 'Monsters'], '⚔ Adventure': ['Fights', 'Class', 'Trade'], '🧰 Tools': ['Helpers', 'Saves', 'World', 'Tools'], '⚙ Setup': ['Setup'] };
   const groupOf = name => Object.keys(GROUPS).find(g => GROUPS[g].includes(name)) ?? '🧰 Tools';
   let panel = null, current = null, wanted = '';
   const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter(k => k != null)); return n; };
@@ -73,7 +73,7 @@
     refresh(true);
   }
   // ---- Your own keys for the mod: the key you chose is handed on as the usual one, so nothing else has to know ----
-  const MODKEYS = { F7: 'The mod menu', F8: 'Draw this scene', F6: 'Move or hide panels', F2: 'Take a photo', F10: 'Hide everything', r: 'What can I do here?', v: 'First person' };
+  const MODKEYS = { F7: 'The mod menu', F8: 'Draw this scene', F6: 'Move or hide panels', F2: 'Take a photo', F10: 'Hide everything', r: 'What can I do here?', v: 'First person', x: 'Attack, or stop attacking', z: 'Heal with something from your bag' };
   const bound = options({ keys: {} }), same = (a, b) => a.toLowerCase() === b.toLowerCase(), handed = new WeakSet();
   let rebinding = null;
   const keyOf = k => bound.keys[k] ?? k, show = k => k.length === 1 ? k.toUpperCase() : k;
@@ -97,6 +97,26 @@
       };
     } }), el('span', { textContent: name })])),
     el('p', { className: 'mm-dim', textContent: "Pick keys the game doesn't use. The game's own keys are changed in its Options > Controls." })];
+  /** A big window over the game, which stands still while it's open. Esc or a click beside it closes it. */
+  let sheets = 0;
+  /** Keeps the world still while one of our windows is open, whatever the game's own windows do meanwhile. */
+  function hold() {
+    const c = window.__play, P = c && Object.getPrototypeOf(c);
+    if (!P?.setUiHold) return;
+    if (!P.__sheets) { const set = P.setUiHold; P.__sheets = true; P.setUiHold = function (on) { this.__own = on; set.call(this, on || sheets > 0); }; }
+    c.setUiHold(c.__own ?? !!c.uiHold);
+  }
+  function sheet(title, className, ...kids) {
+    hold(); sheets++; hold();
+    let open = true;
+    const free = () => { if (open) { open = false; sheets--; hold(); } }, shut = () => { free(); box.close(); };
+    const body = el('div', { className: 'mm-sheet-body' }, ...kids), head = el('header', {}, el('h2', { textContent: title }), el('button', { className: 'small', textContent: '✕', ariaLabel: 'Close', onclick: shut }));
+    const box = el('dialog', { className: `mm-sheet ${className}`, onclose: () => { free(); box.remove(); }, onpointerdown: e => { if (e.target === box) shut(); } }, el('div', { className: 'mm-sheet-in' }, head, body));
+    for (const t of ['keydown', 'keyup', 'keypress', 'pointerdown', 'mousedown', 'wheel']) box.addEventListener(t, e => { if (!/^F\d+$/.test(e.key ?? '')) e.stopPropagation(); });
+    document.body.append(box);
+    box.showModal();
+    return { box, head, body, close: shut };
+  }
   window.addEventListener('keydown', e => { if (e.key === 'F7' && !e.repeat) { e.preventDefault(); toggle(); } }, true);
 
   document.head.append(el('style', { textContent: `
@@ -123,10 +143,19 @@
 #mod-menu .mm-pick{display:grid;grid-template-columns:100px 1fr;align-items:center;margin:8px 0}
 #mod-menu .mm-row{display:flex;gap:8px;margin-top:6px;flex-wrap:wrap}
 #mod-menu .mm-dim{color:var(--text-dim);font-size:13px}
+.mm-sheet{padding:0;border:0;background:none;width:min(980px,94vw);max-width:none;height:min(820px,90vh);max-height:none;color:var(--text);font-family:var(--ui-font);font-size:15px}
+.mm-sheet::backdrop{background:#000a;backdrop-filter:blur(3px)}
+.mm-sheet-in{box-sizing:border-box;width:100%;height:100%;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--accent);border-radius:14px;box-shadow:0 24px 90px #000c;overflow:hidden}
+.mm-sheet header{display:flex;gap:12px;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border)}
+.mm-sheet header h2{margin:0;font-size:21px;color:var(--accent)}.mm-sheet header>button:last-child{margin-left:auto}
+.mm-sheet-body{flex:1;min-height:0;overflow-y:auto;padding:14px 18px}
+.mm-sheet :is(input[type=search],input[type=text],select){background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px 10px;font:inherit}
+.mm-sheet :is(.mm-pick,.mm-check){display:flex;gap:10px;align-items:center;margin:8px 0}.mm-sheet .mm-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}.mm-sheet .mm-dim{opacity:.7;font-size:14px}
+.mm-sheet.small-sheet{width:min(560px,94vw);height:max-content;max-height:90vh}
 #mod-menu .mm-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #mod-menu .mm-grid button{padding:0 0 4px;border:1px solid var(--border);background:var(--bg);color:inherit;font:inherit;font-size:13px;cursor:pointer;overflow:hidden}
 #mod-menu .mm-grid img{width:100%;aspect-ratio:3/2;object-fit:cover;display:block}` }));
 
   window.__modMenu = { el, check, pick, options, refresh, toggle, keysUI, keyOf: k => show(keyOf(k)), show: name => { current = name; wanted = ''; if (panel) refresh(true); else toggle(); },
-    tab: (name, make, first) => tabs[first ? 'unshift' : 'push']({ name, make }) }; // first: in front of the other tabs
+    sheet, tab: (name, make, first) => tabs[first ? 'unshift' : 'push']({ name, make }) }; // first: in front of the other tabs
 })();
